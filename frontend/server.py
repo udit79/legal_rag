@@ -276,17 +276,19 @@ current_state = DocumentState()
 # -----------------------------------------------------------------------------
 # STATIC FILE SERVING (index.html, styles.css, app.js) - Supports GET and HEAD
 # -----------------------------------------------------------------------------
+NO_CACHE_HEADERS = {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache", "Expires": "0"}
+
 @app.api_route("/", methods=["GET", "HEAD"], summary="Serve Index HTML")
 async def serve_index():
-    return FileResponse(BASE_DIR / "index.html")
+    return FileResponse(BASE_DIR / "index.html", headers=NO_CACHE_HEADERS)
 
 @app.api_route("/styles.css", methods=["GET", "HEAD"], summary="Serve CSS Stylesheet")
 async def serve_styles():
-    return FileResponse(BASE_DIR / "styles.css", media_type="text/css")
+    return FileResponse(BASE_DIR / "styles.css", media_type="text/css", headers=NO_CACHE_HEADERS)
 
 @app.api_route("/app.js", methods=["GET", "HEAD"], summary="Serve Frontend Client Script")
 async def serve_app():
-    return FileResponse(BASE_DIR / "app.js", media_type="application/javascript")
+    return FileResponse(BASE_DIR / "app.js", media_type="application/javascript", headers=NO_CACHE_HEADERS)
 
 
 # -----------------------------------------------------------------------------

@@ -104,7 +104,7 @@
       </div>
 
       <!-- Staged Document Row -->
-      <div id="initialStagedRow" style="display: none; margin-top: 18px; padding: 12px 18px; border-radius: 14px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--glass-border); align-items: center; justify-content: space-between;">
+      <div id="initialStagedRow" style="display: none; margin-top: 18px; padding: 12px 18px; border-radius: 14px; background: var(--subtle-surface); border: 1px solid var(--glass-border); align-items: center; justify-content: space-between;">
         <div style="display: flex; align-items: center; gap: 12px;">
           <div class="pdf-icon-badge">PDF</div>
           <div>
@@ -126,14 +126,14 @@
       <div id="initialProcessingScan" style="display: none; flex-direction: column; gap: 14px; margin-top: 24px; padding: 18px; border-radius: 16px; background: rgba(99, 102, 241, 0.08); border: 1px solid rgba(129, 140, 248, 0.3);">
         <div style="display: flex; align-items: center; justify-content: space-between; font-size: 13.5px;">
           <span style="font-weight: 700; color: var(--text-main);" id="initialProcTitle">Extracting Clauses &amp; Constructing Graph...</span>
-          <span id="initialProcNum" style="font-family: var(--font-mono); color: #818cf8; font-weight: 800;">30%</span>
+          <span id="initialProcNum" style="font-family: var(--font-mono); color: var(--accent-strong); font-weight: 800;">30%</span>
         </div>
-        <div style="height: 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.1); overflow: hidden;">
+        <div style="height: 6px; border-radius: 6px; background: var(--track-bg); overflow: hidden;">
           <div id="initialProcBar" style="height: 100%; width: 30%; border-radius: 6px; background: linear-gradient(90deg, #6366f1, #8b5cf6, #06b6d4); transition: width 0.25s ease;"></div>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--text-muted);">
           <span id="initialProcSub">Evaluating entity dependencies &amp; liabilities...</span>
-          <button onclick="finishProcessingAndEnterDashboard()" style="background: none; border: none; color: #818cf8; cursor: pointer; text-decoration: underline; font-weight: 600;">Skip to Graph →</button>
+          <button onclick="finishProcessingAndEnterDashboard()" style="background: none; border: none; color: var(--accent-strong); cursor: pointer; text-decoration: underline; font-weight: 600;">Skip to Graph →</button>
         </div>
       </div>
 
@@ -333,6 +333,7 @@
               </div>
               <div class="metric-number-display">
                 <span id="graphNodeCount">—</span>
+                <span id="graphNodeDelta" class="trend-badge-green">—</span>
               </div>
               <!-- Real-Data Floating Wave Canvas -->
               <canvas id="cyanWaveCanvas" class="live-wave-canvas"></canvas>
@@ -346,6 +347,7 @@
               </div>
               <div class="metric-number-display">
                 <span id="graphEdgeCount">—</span>
+                <span id="graphEdgeDelta" class="trend-badge-red">—</span>
               </div>
               <!-- Real-Data Floating Wave Canvas -->
               <canvas id="redWaveCanvas" class="live-wave-canvas"></canvas>
@@ -537,7 +539,7 @@
             <p style="font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);">
               <strong>Summary:</strong> While general damages are capped, intellectual property lawsuits have <strong>no limit at all</strong>. If a third party sues over software patents, the vendor pays 100% of unlimited damages.
             </p>
-            <div style="font-size: 11px; color: #f87171; font-family: var(--font-mono);">
+            <div style="font-size: 11px; color: var(--red-soft-text); font-family: var(--font-mono);">
               Referenced: Section 14.3 (Carve-outs from Liability Cap)
             </div>
           </div>
@@ -563,10 +565,10 @@
         <!-- Milestone Stepper Bar -->
         <div class="clause-stepper-row">
           <div style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-main);">
-            <strong style="color: #818cf8;">Timeline:</strong>
+            <strong style="color: var(--accent-strong);">Timeline:</strong>
             <span>Day 1 (Contract Starts) &rarr; Day 30 (SOC-2 Delivered) &rarr; Day 60 (Security Check) &rarr; Year 1 (Annual Renewal)</span>
           </div>
-          <span style="font-family: var(--font-mono); font-size: 11px; color: #10b981; font-weight: 700;">● ALL 56 RULES VALIDATED</span>
+          <span style="font-family: var(--font-mono); font-size: 11px; color: var(--emerald-text); font-weight: 700;">● ALL 56 RULES VALIDATED</span>
         </div>
 
       </div>
@@ -617,7 +619,7 @@
           <div class="redline-copy-box">
             <div>
               <strong>Recommended Change to Paste:</strong>
-              <div style="font-family: var(--font-mono); font-size: 11.5px; margin-top: 4px; color: #a5b4fc;">
+              <div style="font-family: var(--font-mono); font-size: 11.5px; margin-top: 4px; color: var(--accent-text);">
                 "...provided however that Vendor's aggregate indemnity liability under Section 12 shall not exceed $5,000,000 USD or 5× annual fees paid."
               </div>
             </div>
@@ -636,7 +638,7 @@
             <span class="plain-badge-warn">MODERATE RISK</span>
           </div>
 
-          <div class="risk-explainer-box" style="background: rgba(245, 158, 11, 0.08); border-color: rgba(245, 158, 11, 0.3);">
+          <div class="risk-explainer-box mod">
             <strong>Risk Assessment:</strong>
             Section 8.2 allows the customer to cancel the contract instantly if any regulator sends an inquiry or question about the vendor. It gives <strong>0 days to explain or fix it</strong>.
           </div>
@@ -653,7 +655,7 @@
           <div class="redline-copy-box">
             <div>
               <strong>Recommended Change to Paste:</strong>
-              <div style="font-family: var(--font-mono); font-size: 11.5px; margin-top: 4px; color: #a5b4fc;">
+              <div style="font-family: var(--font-mono); font-size: 11.5px; margin-top: 4px; color: var(--accent-text);">
                 "...Customer may terminate only after delivering written notice detailing the inquiry and allowing Vendor thirty (30) days to clarify or remediate the finding."
               </div>
             </div>
@@ -672,7 +674,7 @@
             <span class="plain-badge-safe">ADVISORY</span>
           </div>
 
-          <div class="risk-explainer-box" style="background: rgba(56, 189, 248, 0.08); border-color: rgba(56, 189, 248, 0.3);">
+          <div class="risk-explainer-box adv">
             <strong>Risk Assessment:</strong>
             Section 11.4 forces the vendor to report any <em>suspected</em> security event within 48 hours. Standard law (GDPR) gives 72 hours and only applies to <em>confirmed</em> breaches. 48 hours on mere suspicion causes premature false alarms.
           </div>
@@ -689,7 +691,7 @@
           <div class="redline-copy-box">
             <div>
               <strong>Recommended Change to Paste:</strong>
-              <div style="font-family: var(--font-mono); font-size: 11.5px; margin-top: 4px; color: #a5b4fc;">
+              <div style="font-family: var(--font-mono); font-size: 11.5px; margin-top: 4px; color: var(--accent-text);">
                 "...within seventy-two (72) hours of confirming an actual security incident involving unauthorized access to unencrypted personal data."
               </div>
             </div>
@@ -754,7 +756,7 @@
           <option value="live">🟢 Live API (required)</option>
           <option value="standalone">🟡 Offline demo mode (search disabled)</option>
         </select>
-        <div id="apiStatusDetails" style="font-size: 11px; color: #38bdf8; margin-top: 6px; padding: 6px 10px; background: rgba(56, 189, 248, 0.08); border-radius: 6px; border: 1px solid rgba(56, 189, 248, 0.2);">
+        <div id="apiStatusDetails" style="font-size: 11px; color: var(--cyan-text); margin-top: 6px; padding: 6px 10px; background: rgba(56, 189, 248, 0.08); border-radius: 6px; border: 1px solid rgba(56, 189, 248, 0.25);">
           Status: Checking backend connection...
         </div>
       </div>
@@ -786,7 +788,7 @@
         <label class="settings-label">Graph API access</label>
         <div style="display: flex; gap: 8px;">
           <input type="text" id="settingCypherQuery" class="settings-input font-mono" value="GET /graph · POST /graph/search" style="font-size: 11.5px;" readonly>
-          <button class="glass-pill-btn" onclick="executeCypherInSettings()" style="padding: 0 16px; font-size: 12px; white-space: nowrap; background: rgba(99, 102, 241, 0.25);">
+          <button class="glass-pill-btn btn-new-analysis" onclick="executeCypherInSettings()" style="padding: 0 16px; font-size: 12px; white-space: nowrap;">
             ℹ API details
           </button>
         </div>
@@ -814,7 +816,7 @@
       <div class="settings-row">
         <div style="display: flex; justify-content: space-between;">
           <label class="settings-label">Node Charge (Repulsion)</label>
-          <span id="chargeValDisplay" style="font-family: var(--font-mono); font-size: 11px; color: #a5b4fc;">-240</span>
+          <span id="chargeValDisplay" style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-text); font-weight: 700;">-240</span>
         </div>
         <input type="range" id="settingCharge" class="settings-slider" min="-500" max="-50" value="-240" oninput="updatePhysicsFromSlider()">
       </div>
@@ -822,7 +824,7 @@
       <div class="settings-row">
         <div style="display: flex; justify-content: space-between;">
           <label class="settings-label">Link Spring Distance</label>
-          <span id="distanceValDisplay" style="font-family: var(--font-mono); font-size: 11px; color: #a5b4fc;">80px</span>
+          <span id="distanceValDisplay" style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-text); font-weight: 700;">80px</span>
         </div>
         <input type="range" id="settingDistance" class="settings-slider" min="30" max="220" value="80" oninput="updatePhysicsFromSlider()">
       </div>
@@ -830,7 +832,7 @@
       <div class="settings-row">
         <div style="display: flex; justify-content: space-between;">
           <label class="settings-label">Node Collision Padding</label>
-          <span id="collisionValDisplay" style="font-family: var(--font-mono); font-size: 11px; color: #a5b4fc;">18px</span>
+          <span id="collisionValDisplay" style="font-family: var(--font-mono); font-size: 11px; color: var(--accent-text); font-weight: 700;">18px</span>
         </div>
         <input type="range" id="settingCollision" class="settings-slider" min="8" max="40" value="18" oninput="updatePhysicsFromSlider()">
       </div>
@@ -847,7 +849,7 @@
       <div class="settings-row">
         <div style="display: flex; justify-content: space-between;">
           <label class="settings-label">RAG Minimum Confidence Threshold</label>
-          <span id="ragConfDisplay" style="font-family: var(--font-mono); font-size: 11px; color: #34d399;">70%</span>
+          <span id="ragConfDisplay" style="font-family: var(--font-mono); font-size: 11px; color: var(--emerald-text); font-weight: 700;">70%</span>
         </div>
         <input type="range" id="settingRagConf" class="settings-slider" min="40" max="95" value="70" oninput="document.getElementById('ragConfDisplay').textContent = this.value + '%'">
         <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">
@@ -867,7 +869,7 @@
         </div>
       </div>
 
-      <div class="settings-row" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.08);">
+      <div class="settings-row" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--divider-line);">
         <label class="settings-label">Conversation Management</label>
         <div style="display: flex; gap: 8px; margin-top: 6px;">
           <button class="glass-pill-btn" onclick="clearChatMessages()" style="padding: 5px 12px; font-size: 11.5px; color: #ef4444; border-color: rgba(239, 68, 68, 0.3);">
@@ -885,7 +887,7 @@
       <div style="font-size: 11px; color: var(--text-muted);">Changes persist to localStorage.</div>
       <div style="display: flex; gap: 8px;">
         <button class="glass-pill-btn" onclick="closeSettingsModal()" style="padding: 7px 16px; font-size: 12px;">Cancel</button>
-        <button class="glass-pill-btn" onclick="saveSettingsAndApply()" style="padding: 7px 20px; font-size: 12px; background: var(--accent-gradient); color: #fff; font-weight: 700; border: none;">Save & Apply</button>
+        <button class="glass-pill-btn btn-new-analysis" onclick="saveSettingsAndApply()" style="padding: 7px 20px; font-size: 12px;">Save & Apply</button>
       </div>
     </div>
   </div>

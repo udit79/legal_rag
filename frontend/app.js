@@ -31,11 +31,9 @@ const App = {
   chatConversationId: localStorage.getItem('legal_chat_conversation_id') || null,
   chatDocuments: [],
   pendingSkillHint: null,
-  // REAL DOCUMENT MILESTONES (Normalized across document sections)
-  // Entities: Cumulative entity count discovered across 8 contract sections (4 to 28)
-  entitiesDataNormalized: [0.22, 0.38, 0.35, 0.54, 0.68, 0.82, 0.78, 0.96],
-  // Flagged: Contract clause risk density (0 in preamble, peaking at Sec 14 IP Indemnity & Sec 8 Termination)
-  flaggedDataNormalized: [0.08, 0.09, 0.11, 0.12, 0.16, 0.38, 0.92, 0.48]
+  // Graph & Risk Sparkline Curves (synced dynamically to loaded Neo4j / API graph data)
+  entitiesDataNormalized: [0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14],
+  flaggedDataNormalized: [0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14]
 };
 
 function apiBaseUrl() {
@@ -198,27 +196,32 @@ function finishProcessingAndEnterDashboard() {
 }
 
 // ------------------------------------------------------------------
-// 3. THEME TOGGLE (LIGHT & DARK MODE)
+// 3. THEME TOGGLE (LIGHT & DARK MODE WITH PERSISTENCE)
 // ------------------------------------------------------------------
-function toggleTheme() {
-  App.isDark = !App.isDark;
-  document.documentElement.classList.toggle('light', !App.isDark);
-  document.documentElement.classList.toggle('dark', App.isDark);
+function applyThemeState(isDark) {
+  App.isDark = isDark;
+  document.documentElement.classList.toggle('light', !isDark);
+  document.documentElement.classList.toggle('dark', isDark);
+  localStorage.setItem('reg_theme', isDark ? 'dark' : 'light');
 
   document.querySelectorAll('.theme-label-slot').forEach(el => {
-    el.textContent = App.isDark ? 'Light' : 'Dark';
+    el.textContent = isDark ? 'Light' : 'Dark';
   });
   document.querySelectorAll('.theme-icon-orb').forEach(el => {
-    el.textContent = App.isDark ? '☼' : '🌙';
+    el.textContent = isDark ? '☼' : '🌙';
   });
 }
 
+function toggleTheme() {
+  applyThemeState(!App.isDark);
+}
+
 // ------------------------------------------------------------------
-// 4. REAL DATA LIVE FLOATING WAVES (SMOOTH SPLINE + NO KINKS)
+// 4. REAL DATA LIVE SPARKLINE WAVES (SYNCED TO GRAPH & BACKEND DATA)
 // ------------------------------------------------------------------
 let liveWaveTimerId = null;
 let waveBreathTime = 0;
-let waveDims = { w: 180, h: 44, dpr: 1 };
+const waveDimsByCanvas = {};
 
 function updateWaveCanvasDimensions() {
   const dpr = window.devicePixelRatio || 1;
@@ -227,28 +230,100 @@ function updateWaveCanvasDimensions() {
     if (c) {
       const w = c.clientWidth || 180;
       const h = c.clientHeight || 44;
-      c.width = Math.floor(w * dpr);
-      c.height = Math.floor(h * dpr);
-      waveDims = { w, h, dpr };
+      if (c.width !== Math.floor(w * dpr) || c.height !== Math.floor(h * dpr)) {
+        c.width = Math.floor(w * dpr);
+        c.height = Math.floor(h * dpr);
+      }
+      waveDimsByCanvas[id] = { w, h, dpr };
     }
   });
+}
+
+function syncWavesFromGraph(nodes, edges) {
+  const nList = Array.isArray(nodes) ? nodes : [];
+  const eList = Array.isArray(edges) ? edges : [];
+  const nodeDeltaEl = document.getElementById('graphNodeDelta');
+  const edgeDeltaEl = document.getElementById('graphEdgeDelta');
+  const cyanCanvas = document.getElementById('cyanWaveCanvas');
+  const redCanvas = document.getElementById('redWaveCanvas');
+
+  if (nList.length === 0) {
+    App.entitiesDataNormalized = [0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14];
+    App.flaggedDataNormalized = [0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14];
+    if (nodeDeltaEl) nodeDeltaEl.textContent = '0 types';
+    if (edgeDeltaEl) edgeDeltaEl.textContent = '0 risk';
+    if (cyanCanvas) cyanCanvas.title = 'No graph nodes loaded yet';
+    if (redCanvas) redCanvas.title = 'No graph relationships loaded yet';
+    updateWaveCanvasDimensions();
+    return;
+  }
+
+  // Degree map per node ID
+  const degree = {};
+  nList.forEach(n => { degree[n.id] = 0; });
+  eList.forEach(e => {
+    degree[e.s] = (degree[e.s] || 0) + 1;
+    degree[e.t] = (degree[e.t] || 0) + 1;
+  });
+
+  // Bucket 8 real distribution slices from loaded graph nodes & relationships
+  const entRaw = [];
+  const relRaw = [];
+  const bucketCount = 8;
+  for (let b = 0; b < bucketCount; b++) {
+    const startIdx = Math.floor((b * nList.length) / bucketCount);
+    const endIdx = Math.max(startIdx + 1, Math.floor(((b + 1) * nList.length) / bucketCount));
+    const slice = nList.slice(startIdx, endIdx);
+    const totalDeg = slice.reduce((acc, nd) => acc + (degree[nd.id] || 0), 0);
+    const riskScore = slice.reduce((acc, nd) => {
+      const lbl = ((nd.labels && nd.labels[0]) || nd.type || '').toUpperCase();
+      const boost = (lbl.includes('RISK') || lbl.includes('FINDING')) ? 2.5 : (lbl.includes('OBLIGATION') ? 1.2 : 0.4);
+      return acc + boost + (degree[nd.id] || 0) * 0.35;
+    }, 0);
+    entRaw.push(slice.length + totalDeg * 0.35);
+    relRaw.push(riskScore);
+  }
+
+  const minE = Math.min(...entRaw), maxE = Math.max(...entRaw);
+  const spanE = Math.max(1e-6, maxE - minE);
+  App.entitiesDataNormalized = entRaw.map(v => Number((0.18 + 0.76 * ((v - minE) / spanE)).toFixed(2)));
+
+  const minR = Math.min(...relRaw), maxR = Math.max(...relRaw);
+  const spanR = Math.max(1e-6, maxR - minR);
+  App.flaggedDataNormalized = relRaw.map(v => Number((0.16 + 0.78 * ((v - minR) / spanR)).toFixed(2)));
+
+  const distinctLabels = new Set(nList.map(n => ((n.labels && n.labels[0]) || n.type || 'ENTITY').toUpperCase())).size;
+  const riskNodeCount = nList.filter(n => {
+    const lbl = ((n.labels && n.labels[0]) || n.type || '').toUpperCase();
+    return lbl.includes('RISK') || lbl.includes('FINDING');
+  }).length;
+  if (nodeDeltaEl) nodeDeltaEl.textContent = `${distinctLabels} type${distinctLabels === 1 ? '' : 's'}`;
+  if (edgeDeltaEl) edgeDeltaEl.textContent = `${riskNodeCount} risk${riskNodeCount === 1 ? '' : 's'}`;
+  if (cyanCanvas) {
+    cyanCanvas.title = `Graph density across ${nList.length} Neo4j nodes (${distinctLabels} types): ${App.entitiesDataNormalized.map(v => Math.round(v * 100) + '%').join(' → ')}`;
+  }
+  if (redCanvas) {
+    redCanvas.title = `Relationship & risk weight across ${eList.length} edges (${riskNodeCount} risk/finding nodes): ${App.flaggedDataNormalized.map(v => Math.round(v * 100) + '%').join(' → ')}`;
+  }
+  updateWaveCanvasDimensions();
 }
 
 function startRealDataLiveWaves() {
   if (liveWaveTimerId) cancelAnimationFrame(liveWaveTimerId);
   updateWaveCanvasDimensions();
-  window.addEventListener('resize', updateWaveCanvasDimensions, { passive: true });
+  if (!window._waveResizeBound) {
+    window._waveResizeBound = true;
+    window.addEventListener('resize', updateWaveCanvasDimensions, { passive: true });
+  }
 
   function renderWaveLoop() {
-    waveBreathTime += 0.035;
+    waveBreathTime += 0.04;
 
-    // 1. Entities Wave: Real cumulative progression
     const cyanStroke = App.isDark ? '#38bdf8' : '#0284c7';
     const cyanGradTop = App.isDark ? 'rgba(56, 189, 248, 0.38)' : 'rgba(2, 132, 199, 0.25)';
     const cyanGradBottom = App.isDark ? 'rgba(56, 189, 248, 0.0)' : 'rgba(2, 132, 199, 0.0)';
     drawFastBezierRealWave('cyanWaveCanvas', App.entitiesDataNormalized, waveBreathTime, cyanStroke, cyanGradTop, cyanGradBottom);
 
-    // 2. Flagged Risks Wave: Real section risks distribution peaking at Sec 14
     const redStroke = App.isDark ? '#f43f5e' : '#e11d48';
     const redGradTop = App.isDark ? 'rgba(244, 63, 94, 0.38)' : 'rgba(225, 29, 72, 0.25)';
     const redGradBottom = App.isDark ? 'rgba(244, 63, 94, 0.0)' : 'rgba(225, 29, 72, 0.0)';
@@ -260,37 +335,36 @@ function startRealDataLiveWaves() {
   renderWaveLoop();
 }
 
-// 0ms Zero-Overhead Hardware-Accelerated Catmull-Rom Bezier Spline
+// Smooth Catmull-Rom Bezier Spline faithfully plotting real graph/DB milestone values
 function drawFastBezierRealWave(canvasId, normalizedData, time, strokeColor, gradTop, gradBottom) {
   const canvas = document.getElementById(canvasId);
-  if (!canvas) return;
+  if (!canvas || !Array.isArray(normalizedData) || normalizedData.length < 2) return;
+
+  const dims = waveDimsByCanvas[canvasId] || { w: canvas.clientWidth || 180, h: canvas.clientHeight || 44, dpr: window.devicePixelRatio || 1 };
+  const w = dims.w;
+  const h = dims.h;
+  const dpr = dims.dpr;
 
   const ctx = canvas.getContext('2d');
-  const w = waveDims.w;
-  const h = waveDims.h;
-  const dpr = waveDims.dpr;
-
   ctx.save();
-  ctx.scale(dpr, dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
   const n = normalizedData.length;
-  const stepX = w / (n - 1);
+  const padX = 4;
+  const usableW = Math.max(10, w - padX * 2);
+  const stepX = usableW / (n - 1);
 
-  // Generate the 8 milestone control points with gentle edge-anchored breathing
   const pts = [];
   for (let i = 0; i < n; i++) {
-    const x = i * stepX;
-    const baseNorm = normalizedData[i];
-    const baseY = h - (baseNorm * (h * 0.70) + h * 0.14);
-    const anchor = Math.sin((i / (n - 1)) * Math.PI);
-    const wave = Math.sin(time * 1.8 + i * 0.6) * 1.5 * anchor;
-    pts.push({ x, y: Math.max(3, Math.min(h - 3, baseY + wave)) });
+    const x = padX + i * stepX;
+    const baseNorm = Math.max(0.05, Math.min(1.0, Number(normalizedData[i]) || 0.14));
+    const y = Math.max(4, Math.min(h - 4, h - (baseNorm * (h - 9) + 4)));
+    pts.push({ x, y });
   }
 
-  // Draw smooth spline through points
   ctx.beginPath();
-  ctx.moveTo(0, h);
+  ctx.moveTo(pts[0].x, h);
   ctx.lineTo(pts[0].x, pts[0].y);
 
   for (let i = 0; i < n - 1; i++) {
@@ -300,13 +374,13 @@ function drawFastBezierRealWave(canvasId, normalizedData, time, strokeColor, gra
     const p3 = pts[Math.min(n - 1, i + 2)];
 
     const cp1x = p1.x + (p2.x - p0.x) / 6.0;
-    const cp1y = p1.y + (p2.y - p0.y) / 6.0;
+    const cp1y = Math.max(2, Math.min(h - 2, p1.y + (p2.y - p0.y) / 6.0));
     const cp2x = p2.x - (p3.x - p1.x) / 6.0;
-    const cp2y = p2.y - (p3.y - p1.y) / 6.0;
+    const cp2y = Math.max(2, Math.min(h - 2, p2.y - (p3.y - p1.y) / 6.0));
 
     ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y);
   }
-  ctx.lineTo(w, h);
+  ctx.lineTo(pts[n - 1].x, h);
   ctx.closePath();
 
   const grad = ctx.createLinearGradient(0, 0, 0, h);
@@ -315,7 +389,6 @@ function drawFastBezierRealWave(canvasId, normalizedData, time, strokeColor, gra
   ctx.fillStyle = grad;
   ctx.fill();
 
-  // Stroke line
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
   for (let i = 0; i < n - 1; i++) {
@@ -325,21 +398,35 @@ function drawFastBezierRealWave(canvasId, normalizedData, time, strokeColor, gra
     const p3 = pts[Math.min(n - 1, i + 2)];
 
     const cp1x = p1.x + (p2.x - p0.x) / 6.0;
-    const cp1y = p1.y + (p2.y - p0.y) / 6.0;
+    const cp1y = Math.max(2, Math.min(h - 2, p1.y + (p2.y - p0.y) / 6.0));
     const cp2x = p2.x - (p3.x - p1.x) / 6.0;
-    const cp2y = p2.y - (p3.y - p1.y) / 6.0;
+    const cp2y = Math.max(2, Math.min(h - 2, p2.y - (p3.y - p1.y) / 6.0));
 
     ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y);
   }
   ctx.strokeStyle = strokeColor;
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2.2;
   ctx.lineCap = 'round';
   ctx.stroke();
 
-  // Peak milestone dot
+  pts.forEach((pt, idx) => {
+    if (idx > 0 && idx < n - 1) {
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 1.5, 0, Math.PI * 2);
+      ctx.fillStyle = strokeColor;
+      ctx.fill();
+    }
+  });
+
   const last = pts[n - 1];
+  const haloR = 3.5 + (Math.sin(time * 1.6) + 1) * 1.2;
   ctx.beginPath();
-  ctx.arc(last.x - 2, last.y, 3, 0, Math.PI * 2);
+  ctx.arc(last.x, last.y, haloR, 0, Math.PI * 2);
+  ctx.fillStyle = gradTop;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(last.x, last.y, 2.8, 0, Math.PI * 2);
   ctx.fillStyle = strokeColor;
   ctx.fill();
 
@@ -358,59 +445,107 @@ function initGraph() {
 
   let width = box.clientWidth || 600;
   let height = box.clientHeight || 410;
-  canvas.width = width * dpr;
-  canvas.height = height * dpr;
-  ctx.scale(dpr, dpr);
+  canvas.width = Math.floor(width * dpr);
+  canvas.height = Math.floor(height * dpr);
+  canvas.style.width = width + 'px';
+  canvas.style.height = height + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  const centerX = width * 0.48;
-  const centerY = height * 0.44; // Raised to give 120px+ clear bottom breathing room
+  function getOrbitGeometry(w, h) {
+    const cx = w * 0.50;
+    const cy = h * 0.465;
+    const safeRx = Math.max(115, w * 0.50 - 82);
+    const safeRy = Math.max(105, Math.min(cy - 30, h - cy - 64));
+    const outerR = Math.min(safeRx, safeRy);
+    const innerR = Math.max(76, outerR * 0.56);
+    const midR = outerR * 0.78;
+    return { cx, cy, innerR, midR, outerR };
+  }
 
-  const offsets = [
-    { dx: 0, dy: 0 },
-    { dx: -135, dy: -15 },
-    { dx: -145, dy: -95 },
-    { dx: -25, dy: -90 },
-    { dx: 115, dy: -90 },
-    { dx: 165, dy: 15 },
-    { dx: 155, dy: 80 },
-    { dx: 10, dy: 85 },
-    { dx: -85, dy: 45 },
-    { dx: -195, dy: 55 }
-  ];
+  let geom = getOrbitGeometry(width, height);
 
-  const nodes = (App.backendNodes || []).map((n, idx) => {
-    const angle = (idx / Math.max(1, App.backendNodes.length)) * Math.PI * 2;
-    const radius = idx === 0 ? 0 : 110 + (idx % 3) * 40;
-    return {
-      ...n,
-      x: centerX + Math.cos(angle) * radius,
-      y: centerY + Math.sin(angle) * radius,
-      vx: 0,
-      vy: 0
-    };
+  const sourceNodes = App.backendNodes || [];
+  let orderedNodes = [];
+  if (sourceNodes.length > 0) {
+    const hubIdx = Math.max(0, sourceNodes.findIndex(n => n.type === 'hub'));
+    orderedNodes = [
+      sourceNodes[hubIdx],
+      ...sourceNodes.filter((_, i) => i !== hubIdx)
+    ];
+  }
+
+  const satCount = Math.max(0, orderedNodes.length - 1);
+  const useThreeRings = satCount > 12;
+  const innerCount = satCount <= 3 ? satCount : (useThreeRings ? Math.min(6, Math.max(4, Math.round(satCount * 0.2))) : Math.min(4, Math.max(3, Math.round(satCount * 0.34))));
+  const midCount = useThreeRings ? Math.max(0, Math.round((satCount - innerCount) * 0.42)) : 0;
+  const outerCount = Math.max(0, satCount - innerCount - midCount);
+
+  function assignNodeHome(n, satIdx, currentGeom) {
+    if (satIdx < 0) {
+      n.homeX = currentGeom.cx;
+      n.homeY = currentGeom.cy;
+      return;
+    }
+    let ringR = currentGeom.innerR;
+    let angle = -Math.PI / 2;
+    if (satIdx < innerCount) {
+      ringR = currentGeom.innerR;
+      angle = -Math.PI / 2 + (satIdx * Math.PI * 2) / Math.max(1, innerCount);
+    } else if (midCount > 0 && satIdx < innerCount + midCount) {
+      const mIdx = satIdx - innerCount;
+      ringR = currentGeom.midR;
+      angle = -Math.PI / 2 + (Math.PI / Math.max(1, midCount)) + (mIdx * Math.PI * 2) / Math.max(1, midCount);
+    } else {
+      const outerIdx = satIdx - innerCount - midCount;
+      ringR = currentGeom.outerR;
+      angle = -Math.PI / 2 + (Math.PI / Math.max(1, outerCount)) + (outerIdx * Math.PI * 2) / Math.max(1, outerCount);
+    }
+    n.homeX = currentGeom.cx + Math.cos(angle) * ringR;
+    n.homeY = currentGeom.cy + Math.sin(angle) * ringR;
+  }
+
+  const nodes = orderedNodes.map((n, idx) => {
+    const nodeCopy = { ...n, vx: 0, vy: 0, satIdx: idx - 1, userPinned: false };
+    assignNodeHome(nodeCopy, idx - 1, geom);
+    nodeCopy.x = nodeCopy.homeX;
+    nodeCopy.y = nodeCopy.homeY;
+    return nodeCopy;
   });
+
   const edges = App.graphLoaded ? (App.backendEdges || []) : [];
   App.nodes = nodes;
   App.edges = edges;
 
   function stepPhysics() {
     if (!App.physicsEnabled) return;
-    const repulsion = Math.abs(App.physicsParams.repulsion || -240) * 5.8;
-    const springK = 0.003;
-    const springLength = App.physicsParams.springLength || 100;
-    const friction = 0.88;
+    const repulsion = Math.abs(App.physicsParams.repulsion || -240) * 1.4;
+    const springK = 0.0014;
+    const springLength = App.physicsParams.springLength || 80;
+    const friction = 0.82;
+    const collisionPad = (App.physicsParams.collision || 18) + 20;
+
+    nodes.forEach((n, idx) => {
+      if (n === App.draggedNode || n.userPinned) return;
+      const homeK = idx === 0 ? 0.085 : 0.042;
+      n.vx += (n.homeX - n.x) * homeK;
+      n.vy += (n.homeY - n.y) * homeK;
+    });
 
     for (let i = 0; i < nodes.length; i++) {
       for (let j = i + 1; j < nodes.length; j++) {
         const dx = nodes[j].x - nodes[i].x;
         const dy = nodes[j].y - nodes[i].y;
         const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        const f = repulsion / (dist * dist);
+        let f = Math.min(0.6, repulsion / (dist * dist));
+        const minDist = nodes[i].r + nodes[j].r + collisionPad;
+        if (dist < minDist) {
+          f += (minDist - dist) * 0.035;
+        }
         const fx = (dx / dist) * f;
         const fy = (dy / dist) * f;
 
-        if (nodes[i] !== App.draggedNode) { nodes[i].vx -= fx; nodes[i].vy -= fy; }
-        if (nodes[j] !== App.draggedNode) { nodes[j].vx += fx; nodes[j].vy += fy; }
+        if (nodes[i] !== App.draggedNode && !nodes[i].userPinned) { nodes[i].vx -= fx; nodes[i].vy -= fy; }
+        if (nodes[j] !== App.draggedNode && !nodes[j].userPinned) { nodes[j].vx += fx; nodes[j].vy += fy; }
       }
     }
 
@@ -425,21 +560,27 @@ function initGraph() {
       const fx = (dx / dist) * f;
       const fy = (dy / dist) * f;
 
-      if (a !== App.draggedNode) { a.vx += fx; a.vy += fy; }
-      if (b !== App.draggedNode) { b.vx -= fx; b.vy -= fy; }
+      if (a !== App.draggedNode && !a.userPinned) { a.vx += fx; a.vy += fy; }
+      if (b !== App.draggedNode && !b.userPinned) { b.vx -= fx; b.vy -= fy; }
       e.pulse = (e.pulse + 0.007) % 1;
     });
 
     nodes.forEach(n => {
       if (n === App.draggedNode) return;
+      if (n.userPinned) {
+        n.x = n.homeX;
+        n.y = n.homeY;
+        n.vx = 0;
+        n.vy = 0;
+        return;
+      }
       n.vx *= friction;
       n.vy *= friction;
       n.x += n.vx;
       n.y += n.vy;
 
-      // Generous boundary clamping so labels and halos never leave the visible canvas
-      n.x = Math.max(n.r + 25, Math.min(width - n.r - 25, n.x));
-      n.y = Math.max(n.r + 25, Math.min(height - n.r - 42, n.y));
+      n.x = Math.max(n.r + 36, Math.min(width - n.r - 36, n.x));
+      n.y = Math.max(n.r + 24, Math.min(height - n.r - 56, n.y));
     });
   }
 
@@ -447,30 +588,32 @@ function initGraph() {
     ctx.clearRect(0, 0, width, height);
     const isDark = App.isDark;
 
-    // Cosmic Orbits
+    // Aligned Concentric Orbit Circles centered at hub
     ctx.save();
-    ctx.translate(centerX, centerY);
+    ctx.translate(geom.cx, geom.cy);
 
-    const orbitColor1 = isDark ? 'rgba(6, 182, 212, 0.12)' : 'rgba(99, 102, 241, 0.16)';
-    const orbitColor2 = isDark ? 'rgba(168, 85, 247, 0.1)' : 'rgba(6, 182, 212, 0.16)';
-    const orbitColor3 = isDark ? 'rgba(99, 102, 241, 0.1)' : 'rgba(168, 85, 247, 0.14)';
+    const orbitColor1 = isDark ? 'rgba(6, 182, 212, 0.16)' : 'rgba(99, 102, 241, 0.18)';
+    const orbitColor2 = isDark ? 'rgba(168, 85, 247, 0.10)' : 'rgba(6, 182, 212, 0.13)';
+    const orbitColor3 = isDark ? 'rgba(99, 102, 241, 0.18)' : 'rgba(168, 85, 247, 0.20)';
 
     ctx.beginPath();
-    ctx.ellipse(0, 0, width * 0.44, height * 0.42, -0.15, 0, Math.PI * 2);
+    ctx.arc(0, 0, geom.outerR, 0, Math.PI * 2);
     ctx.strokeStyle = orbitColor1;
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.25;
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.ellipse(0, 0, width * 0.36, height * 0.34, 0.22, 0, Math.PI * 2);
+    ctx.setLineDash([4, 6]);
+    ctx.arc(0, 0, geom.midR, 0, Math.PI * 2);
     ctx.strokeStyle = orbitColor2;
     ctx.lineWidth = 1;
     ctx.stroke();
+    ctx.setLineDash([]);
 
     ctx.beginPath();
-    ctx.ellipse(0, 0, width * 0.24, height * 0.22, -0.05, 0, Math.PI * 2);
+    ctx.arc(0, 0, geom.innerR, 0, Math.PI * 2);
     ctx.strokeStyle = orbitColor3;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.15;
     ctx.stroke();
 
     ctx.restore();
@@ -600,12 +743,57 @@ function initGraph() {
     const newW = box.clientWidth || 600;
     const newH = box.clientHeight || 410;
     if (newW !== width || newH !== height) {
+      const prevW = width || newW;
+      const prevH = height || newH;
       width = newW;
       height = newH;
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
-      ctx.scale(dpr, dpr);
+      canvas.style.width = width + 'px';
+      canvas.style.height = height + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      geom = getOrbitGeometry(width, height);
+      (App.nodes || []).forEach(n => {
+        if (n.userPinned) {
+          n.homeX = Math.max(n.r + 15, Math.min(width - n.r - 15, (n.homeX / prevW) * width));
+          n.homeY = Math.max(n.r + 15, Math.min(height - n.r - 25, (n.homeY / prevH) * height));
+          n.x = n.homeX;
+          n.y = n.homeY;
+        } else {
+          assignNodeHome(n, n.satIdx ?? -1, geom);
+        }
+      });
     }
+  }
+
+  function moveDraggedNode(clientX, clientY) {
+    if (!App.draggedNode) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = clientX - rect.left;
+    const my = clientY - rect.top;
+    const w = canvas.clientWidth || 600;
+    const h = canvas.clientHeight || 450;
+    const nx = Math.max(App.draggedNode.r + 15, Math.min(w - App.draggedNode.r - 15, mx));
+    const ny = Math.max(App.draggedNode.r + 15, Math.min(h - App.draggedNode.r - 25, my));
+    App.draggedNode.x = nx;
+    App.draggedNode.y = ny;
+    App.draggedNode.homeX = nx;
+    App.draggedNode.homeY = ny;
+    App.draggedNode.userPinned = true;
+    App.draggedNode.vx = 0;
+    App.draggedNode.vy = 0;
+  }
+
+  function releaseDraggedNode() {
+    if (!App.draggedNode) return;
+    App.draggedNode.homeX = App.draggedNode.x;
+    App.draggedNode.homeY = App.draggedNode.y;
+    App.draggedNode.userPinned = true;
+    App.draggedNode.vx = 0;
+    App.draggedNode.vy = 0;
+    App.draggedNode = null;
+    canvas.style.cursor = 'grab';
+    document.body.style.cursor = '';
   }
 
   if (!graphListenersAttached) {
@@ -627,17 +815,7 @@ function initGraph() {
     });
 
     window.addEventListener('mousemove', (e) => {
-      if (App.draggedNode) {
-        const rect = canvas.getBoundingClientRect();
-        const mx = e.clientX - rect.left;
-        const my = e.clientY - rect.top;
-        const w = canvas.clientWidth || 600;
-        const h = canvas.clientHeight || 450;
-        App.draggedNode.x = Math.max(App.draggedNode.r + 15, Math.min(w - App.draggedNode.r - 15, mx));
-        App.draggedNode.y = Math.max(App.draggedNode.r + 15, Math.min(h - App.draggedNode.r - 25, my));
-        App.draggedNode.vx = 0;
-        App.draggedNode.vy = 0;
-      }
+      moveDraggedNode(e.clientX, e.clientY);
     });
 
     canvas.addEventListener('mousemove', (e) => {
@@ -681,13 +859,7 @@ function initGraph() {
     });
 
     window.addEventListener('mouseup', () => {
-      if (App.draggedNode) {
-        App.draggedNode.vx = 0;
-        App.draggedNode.vy = 0;
-        App.draggedNode = null;
-        canvas.style.cursor = 'grab';
-        document.body.style.cursor = '';
-      }
+      releaseDraggedNode();
     });
 
     canvas.addEventListener('touchstart', (e) => {
@@ -709,25 +881,13 @@ function initGraph() {
     window.addEventListener('touchmove', (e) => {
       if (App.draggedNode && e.touches.length > 0) {
         const t = e.touches[0];
-        const rect = canvas.getBoundingClientRect();
-        const mx = t.clientX - rect.left;
-        const my = t.clientY - rect.top;
-        const w = canvas.clientWidth || 600;
-        const h = canvas.clientHeight || 450;
-        App.draggedNode.x = Math.max(App.draggedNode.r + 15, Math.min(w - App.draggedNode.r - 15, mx));
-        App.draggedNode.y = Math.max(App.draggedNode.r + 15, Math.min(h - App.draggedNode.r - 25, my));
-        App.draggedNode.vx = 0;
-        App.draggedNode.vy = 0;
+        moveDraggedNode(t.clientX, t.clientY);
         e.preventDefault();
       }
     }, { passive: false });
 
     window.addEventListener('touchend', () => {
-      if (App.draggedNode) {
-        App.draggedNode.vx = 0;
-        App.draggedNode.vy = 0;
-        App.draggedNode = null;
-      }
+      releaseDraggedNode();
     });
   }
 
@@ -1283,6 +1443,7 @@ async function reloadGraphWithCurrentSettings() {
     if (loadStatus) loadStatus.textContent = normalized.nodes.length
       ? 'Connected to the persisted Neo4j graph.' : 'Neo4j is connected, but the graph has no renderable records.';
     renderGraphVisualAssets(allVisualAssets);
+    syncWavesFromGraph(normalized.nodes, normalized.edges);
     if (normalized.nodes.length) {
       const first = normalized.nodes[0].properties || {};
       const fileLabel = first.filename || first.name || 'Persisted Neo4j corpus';
@@ -1298,9 +1459,14 @@ async function reloadGraphWithCurrentSettings() {
     App.graphLoaded = true;
     const pill = document.getElementById('graphNodesEdgesPill');
     if (pill) pill.textContent = 'Graph unavailable';
+    const nodeCount = document.getElementById('graphNodeCount');
+    const edgeCount = document.getElementById('graphEdgeCount');
+    if (nodeCount) nodeCount.textContent = '0';
+    if (edgeCount) edgeCount.textContent = '0';
     const loadStatus = document.getElementById('graphLoadStatus');
     if (loadStatus) loadStatus.textContent = 'Could not load the persisted Neo4j graph. Check API and database status.';
     renderGraphVisualAssets([]);
+    syncWavesFromGraph([], []);
     console.error('Could not load persisted Neo4j graph:', error);
     initGraph();
     return null;
@@ -1382,7 +1548,7 @@ async function testApiConnection(showAlert = false) {
       statusEls.forEach(el => {
         if (el) el.innerHTML = `<span style="width: 7px; height: 7px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981;"></span> <span>Connected (${latency}ms)</span>`;
       });
-      if (detailsEl) detailsEl.innerHTML = `<span style="color:#10b981;">● Online: API responding at ${baseUrl || 'current host'} (${latency}ms round-trip).</span>`;
+      if (detailsEl) detailsEl.innerHTML = `<span style="color:var(--emerald-text); font-weight:600;">● Online: API responding at ${baseUrl || 'current host'} (${latency}ms round-trip).</span>`;
       if (showAlert) alert(`API Connected successfully! Response time: ${latency}ms`);
       return true;
     }
@@ -1393,7 +1559,7 @@ async function testApiConnection(showAlert = false) {
   statusEls.forEach(el => {
     if (el) el.innerHTML = `<span style="width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 8px #f59e0b;"></span> <span>API unavailable</span>`;
   });
-  if (detailsEl) detailsEl.innerHTML = `<span style="color:#f59e0b;">● API unavailable. Check the backend URL and confirm FastAPI is running.</span>`;
+  if (detailsEl) detailsEl.innerHTML = `<span style="color:var(--amber-text); font-weight:600;">● API unavailable. Check the backend URL and confirm FastAPI is running.</span>`;
   if (showAlert) alert("Backend API is unreachable. Check the configured backend URL and try again.");
   return false;
 }
@@ -1542,6 +1708,12 @@ function resetPhysicsDefaults() {
 // LAUNCH ON INITIAL FIRST SCREEN (UPLOAD ONLY - NO SIDEBAR)
 // ------------------------------------------------------------------
 window.addEventListener('load', () => {
+  const savedTheme = localStorage.getItem('reg_theme');
+  if (savedTheme === 'light' || savedTheme === 'dark') {
+    applyThemeState(savedTheme === 'dark');
+  } else {
+    applyThemeState(App.isDark);
+  }
   returnToUploadFirstScreen();
   initChatResize();
   testApiConnection(false);
