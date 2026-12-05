@@ -560,10 +560,18 @@
       </div>
 
       <div class="settings-row">
-        <label class="settings-label">API Authorization Token (Optional)</label>
-        <input type="password" id="settingApiToken" class="settings-input" placeholder="Bearer eyJhbGciOiJIUzI1NiIs..." autocomplete="off">
+        <label class="settings-label">OpenAI API Key (Optional · sk-...)</label>
+        <input type="password" id="settingOpenAiKey" class="settings-input" placeholder="sk-proj-... or sk-..." autocomplete="off">
         <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">
-          Optional header sent as <code>Authorization: Bearer &lt;token&gt;</code> for enterprise auth gateways.
+          Used by the local RAG engine (<code>gpt-4o-mini</code>) for PDF Q&amp;A, Executive Summary, Risk Dossiers, and Graph Extraction. (Works here or if pasted in Backend Access Token below.)
+        </div>
+      </div>
+
+      <div class="settings-row">
+        <label class="settings-label">Backend Access Token (Optional)</label>
+        <input type="password" id="settingApiToken" class="settings-input" placeholder="Leave blank for local use (only if server requires login token)" autocomplete="off">
+        <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">
+          Only needed if your backend server is password/token-protected (sent as <code>Authorization: Bearer &lt;token&gt;</code>). Leave blank when running locally.
         </div>
       </div>
     </div>

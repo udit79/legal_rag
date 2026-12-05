@@ -7,10 +7,13 @@ Provides real PDF ingestion, graph synthesis, semantic Q&A, executive summaries,
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
 import re
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -104,17 +107,180 @@ async def serve_app():
     return FileResponse(BASE_DIR / "app.js", media_type="application/javascript", headers=NO_CACHE_HEADERS)
 
 
+OPENAI_DEFAULT_MODEL = "gpt-4o-mini"
+
+
+def _extract_openai_key(request: Optional[Request]) -> str:
+    """Extracts user-supplied OpenAI API key from headers or environment."""
+    if request is not None:
+        hdr_key = (request.headers.get("X-OpenAI-API-Key") or "").strip()
+        if hdr_key:
+            return hdr_key
+        auth_hdr = (request.headers.get("Authorization") or "").strip()
+        if auth_hdr.lower().startswith("bearer "):
+            tok = auth_hdr[7:].strip()
+            if tok.startswith("sk-"):
+                return tok
+    return (os.getenv("OPENAI_API_KEY") or "").strip()
+
+
+def _openai_request_sync(url: str, api_key: str, body_dict: Optional[Dict[str, Any]] = None, timeout: int = 45) -> Dict[str, Any]:
+    """Performs an HTTP request to OpenAI API and extracts readable errors."""
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    data_bytes = json.dumps(body_dict).encode("utf-8") if body_dict is not None else None
+    req = urllib.request.Request(url, data=data_bytes, headers=headers, method="POST" if body_dict is not None else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        err_raw = exc.read().decode("utf-8", errors="replace")
+        err_msg = f"HTTP {exc.code}"
+        try:
+            err_json = json.loads(err_raw)
+            err_msg = err_json.get("error", {}).get("message") or err_msg
+        except Exception:
+            if err_raw:
+                err_msg = err_raw[:240]
+        raise HTTPException(status_code=401 if exc.code in (401, 403) else 502, detail=f"OpenAI API Error ({exc.code}): {err_msg}")
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"OpenAI request failed: {exc}")
+
+
+async def _openai_chat_json(api_key: str, system_prompt: str, user_prompt: str, max_tokens: int = 1400) -> Dict[str, Any]:
+    payload = {
+        "model": OPENAI_DEFAULT_MODEL,
+        "temperature": 0.15,
+        "max_tokens": max_tokens,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+    data = await asyncio.to_thread(_openai_request_sync, "https://api.openai.com/v1/chat/completions", api_key, payload, 50)
+    content = (data.get("choices") or [{}])[0].get("message", {}).get("content", "{}")
+    try:
+        return json.loads(content)
+    except Exception:
+        return {"answer_html": content, "citations": [], "confidence": 0.9}
+
+
+async def _enrich_state_with_openai(api_key: str, state: DocumentState) -> Dict[str, Any]:
+    """Uses OpenAI to synthesize summary cards, risk dossiers, and graph entities from parsed PDF chunks."""
+    if not state.chunks:
+        return {}
+    context_blocks = []
+    char_budget = 0
+    for c in state.chunks:
+        entry = f"[Page {c.get('page', 1)} | {c.get('title', 'Clause')}]\n{c.get('text', '').strip()}"
+        if char_budget + len(entry) > 15000:
+            break
+        context_blocks.append(entry)
+        char_budget += len(entry)
+    pdf_context = "\n\n".join(context_blocks)
+
+    sys_prompt = (
+        "You are a legal/regulatory document analyst. Extract structured JSON strictly from the provided PDF excerpts. "
+        "Do NOT invent facts not present in the excerpts. Cite exact page numbers."
+    )
+    user_prompt = (
+        f"Document filename: {state.filename} ({state.page_count} pages).\n"
+        "Return a valid JSON object with EXACT keys:\n"
+        "{\n"
+        '  "profile": {"party1_name": str, "party1_role": str, "party2_name": str, "party2_role": str, "gov_state": str, "court_venue": str, "liab_cap_str": str},\n'
+        '  "timeline": str,\n'
+        '  "summary_cards": [4 items, each: {"id": str, "title": str, "badge": str, "badge_class": "plain-badge-safe"|"plain-badge-warn"|"plain-badge-crit", "summary": str (concise HTML allowed), "reference": str}],\n'
+        '  "risk_dossiers": [3 items, each: {"id": 1|2|3, "title": str, "severity_label": str, "severity_class": "crit"|"mod"|"adv", "assessment": str, "fix": str, "quote": str (verbatim excerpt from PDF with Page number), "redline": str}],\n'
+        '  "graph_nodes": [6 to 9 items, each: {"id": str, "label": str (max 22 chars), "sub": str, "type": "entity"|"hub"|"risk"|"obligation"|"compliance", "role": "ORGANIZATION"|"APPLICATION"|"POLICY"|"OBLIGATION"|"CONTROL"|"RISK", "r": 18-24, "icon": str, "color": str}],\n'
+        '  "graph_edges": [items: {"s": node_id, "t": node_id, "rel": str, "pulse": 0.2-0.9}]\n'
+        "}\n\nPDF EXCERPTS:\n" + pdf_context
+    )
+    parsed = await _openai_chat_json(api_key, sys_prompt, user_prompt, max_tokens=1800)
+    if isinstance(parsed.get("summary_cards"), list) and parsed["summary_cards"]:
+        state.summary_cards = parsed["summary_cards"]
+    if isinstance(parsed.get("risk_dossiers"), list) and parsed["risk_dossiers"]:
+        state.risk_dossiers = parsed["risk_dossiers"]
+        state.flagged_count = len(state.risk_dossiers)
+    if isinstance(parsed.get("graph_nodes"), list) and len(parsed["graph_nodes"]) >= 3:
+        valid_ids = {str(n.get("id")) for n in parsed["graph_nodes"] if n.get("id")}
+        state.graph_nodes = parsed["graph_nodes"]
+        edges = [e for e in (parsed.get("graph_edges") or []) if str(e.get("s")) in valid_ids and str(e.get("t")) in valid_ids]
+        state.graph_edges = edges or state.graph_edges
+        state.entities_count = len(state.graph_nodes)
+    if isinstance(parsed.get("profile"), dict):
+        state.extracted_profile = {**(state.extracted_profile or {}), **parsed["profile"]}
+    if isinstance(parsed.get("timeline"), str) and parsed["timeline"].strip():
+        state.extracted_profile["timeline"] = parsed["timeline"].strip()
+    return parsed
+
+
+async def _query_with_openai(api_key: str, raw_q: str, state: DocumentState) -> tuple[str, List[str], float]:
+    """Answers user questions using OpenAI strictly grounded in retrieved PDF chunks."""
+    if not state.chunks:
+        raise HTTPException(status_code=400, detail="No PDF document chunks are loaded yet. Please attach a PDF first.")
+    q_words = set(re.findall(r"\w+", raw_q.lower()))
+    scored = []
+    for c in state.chunks:
+        c_words = set(re.findall(r"\w+", f"{c.get('title', '')} {c.get('text', '')}".lower()))
+        overlap = len(q_words & (c_words | c.get("keywords", set())))
+        scored.append((overlap, c))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    selected = [c for _, c in scored[:8]]
+    if state.chunks[0] not in selected:
+        selected.insert(0, state.chunks[0])
+
+    context_str = "\n\n".join(
+        f"[Page {c.get('page', 1)} | {c.get('title', 'Section')}]\n{c.get('text', '').strip()}"
+        for c in selected
+    )[:14000]
+    sys_prompt = (
+        f"You are RegGraph AI analyzing '{state.filename}' ({state.page_count} pages). "
+        "Answer ONLY from the provided PDF excerpts. Cite exact page numbers and quote key terms accurately. "
+        "If the answer is not in the excerpts, state that explicitly."
+    )
+    user_prompt = (
+        f"Question: {raw_q}\n\n"
+        'Return JSON: {"answer_html": "<clean concise HTML using <strong>, <br>, &bull;, and <span class=\\"citation-tag\\">Page X</span>>", "citations": ["Section/Topic (Page X)"], "confidence": 0.0-1.0}\n\n'
+        f"PDF EXCERPTS:\n{context_str}"
+    )
+    res = await _openai_chat_json(api_key, sys_prompt, user_prompt, max_tokens=900)
+    answer_html = res.get("answer_html") or res.get("answer") or "No grounded answer returned."
+    citations = res.get("citations") if isinstance(res.get("citations"), list) else [state.filename]
+    try:
+        conf = float(res.get("confidence", 0.94))
+    except Exception:
+        conf = 0.94
+    return answer_html, [str(c) for c in citations], max(0.5, min(0.99, conf))
+
+
 # -----------------------------------------------------------------------------
 # API ROUTE: HEALTH CHECK
 # -----------------------------------------------------------------------------
 @app.api_route("/api/health", methods=["GET", "HEAD"])
-async def health_check():
+async def health_check(request: Request, verify_openai: int = 0):
+    api_key = _extract_openai_key(request)
+    openai_status = "configured" if api_key else "not_configured"
+    openai_detail = ""
+    if verify_openai and api_key:
+        try:
+            await asyncio.to_thread(_openai_request_sync, "https://api.openai.com/v1/models?limit=1", api_key, None, 6)
+            openai_status = "valid"
+        except HTTPException as exc:
+            openai_status = "invalid"
+            openai_detail = str(exc.detail)
     return {
         "status": "healthy",
         "service": "RegGraph AI RAG Engine",
         "document_loaded": current_state.filename,
         "nodes_indexed": len(current_state.graph_nodes),
-        "edges_indexed": len(current_state.graph_edges)
+        "edges_indexed": len(current_state.graph_edges),
+        "openai_status": openai_status,
+        "openai_model": OPENAI_DEFAULT_MODEL if api_key else None,
+        "openai_detail": openai_detail,
     }
 
 
@@ -559,10 +725,10 @@ current_state._initialize_from_disk_or_empty()
 
 
 @app.post("/api/upload")
-async def upload_document(file: UploadFile = File(...)):
+async def upload_document(request: Request, file: UploadFile = File(...)):
     """
     Accepts real uploaded PDF files, parses document content using PyMuPDF,
-    extracts real legal clauses & entities, and computes relational knowledge graph representation.
+    extracts real legal clauses & entities, and optionally enriches with OpenAI if key is supplied.
     """
     contents = await file.read()
     if not contents:
@@ -571,10 +737,18 @@ async def upload_document(file: UploadFile = File(...)):
     filename = file.filename or "uploaded_contract.pdf"
     intelligence = _ingest_pdf_bytes_into_state(filename, contents, current_state)
 
-    print(f"[Upload Complete] Parsed {filename}: Party1={intelligence['party1_name']}, Party2={intelligence['party2_name']}, Nodes={len(current_state.graph_nodes)}, Risks={len(current_state.risk_dossiers)}")
+    openai_key = _extract_openai_key(request)
+    model_used = None
+    if openai_key:
+        await _enrich_state_with_openai(openai_key, current_state)
+        model_used = OPENAI_DEFAULT_MODEL
 
+    print(f"[Upload Complete] Parsed {filename}: Nodes={len(current_state.graph_nodes)}, Risks={len(current_state.risk_dossiers)}, OpenAI={bool(model_used)}")
+
+    prof = current_state.extracted_profile or intelligence
     return {
         "success": True,
+        "model_used": model_used,
         "document": {
             "name": current_state.filename,
             "size_str": current_state.file_size_str,
@@ -594,15 +768,45 @@ async def upload_document(file: UploadFile = File(...)):
         },
         "summary": current_state.summary_cards,
         "risks": current_state.risk_dossiers,
+        "timeline": prof.get("timeline"),
         "profile": {
-            "party1_name": intelligence.get("party1_name"),
-            "party2_name": intelligence.get("party2_name"),
-            "gov_state": intelligence.get("gov_state"),
-            "court_venue": intelligence.get("court_venue"),
-            "liab_cap_str": intelligence.get("liab_cap_str"),
-            "term_notice_days": intelligence.get("term_notice_days"),
-            "cure_days": intelligence.get("cure_days")
+            "party1_name": prof.get("party1_name"),
+            "party2_name": prof.get("party2_name"),
+            "gov_state": prof.get("gov_state"),
+            "court_venue": prof.get("court_venue"),
+            "liab_cap_str": prof.get("liab_cap_str"),
+            "term_notice_days": prof.get("term_notice_days"),
+            "cure_days": prof.get("cure_days")
         }
+    }
+
+
+@app.post("/api/analyze")
+async def analyze_active_document(request: Request):
+    """Re-analyzes the currently loaded PDF using the supplied OpenAI API key."""
+    if not current_state.chunks:
+        raise HTTPException(status_code=400, detail="No PDF document is currently loaded.")
+    openai_key = _extract_openai_key(request)
+    if not openai_key:
+        raise HTTPException(status_code=400, detail="OpenAI API key is required for /api/analyze.")
+    await _enrich_state_with_openai(openai_key, current_state)
+    prof = current_state.extracted_profile or {}
+    return {
+        "success": True,
+        "model_used": OPENAI_DEFAULT_MODEL,
+        "document": {
+            "name": current_state.filename,
+            "size_str": current_state.file_size_str,
+            "page_count": current_state.page_count,
+            "entities_count": current_state.entities_count,
+            "flagged_count": current_state.flagged_count,
+            "rules_count": current_state.rules_count
+        },
+        "graph": {"nodes": current_state.graph_nodes, "edges": current_state.graph_edges},
+        "summary": current_state.summary_cards,
+        "risks": current_state.risk_dossiers,
+        "timeline": prof.get("timeline"),
+        "profile": prof,
     }
 # -----------------------------------------------------------------------------
 @app.post("/api/sample")
@@ -1022,20 +1226,25 @@ def _query_dynamic_document(raw_q: str, q: str, q_words: set):
 
 
 @app.post("/api/query")
-async def execute_semantic_query(payload: QueryRequest):
+async def execute_semantic_query(request: Request, payload: QueryRequest):
     """
     RAG semantic search and graph traversal query endpoint.
-    Retrieves grounded legal answers with exact clause citations and page numbers.
-    Routes to sample template ONLY for sample document, or dynamic extractor for uploaded PDFs.
+    Uses OpenAI gpt-4o-mini when an OpenAI API key is provided in Settings or env;
+    otherwise retrieves matching passages directly from parsed PDF chunks.
     """
     raw_q = payload.question.strip()
     if not raw_q:
         raise HTTPException(status_code=400, detail="Question cannot be empty")
     q = raw_q.lower()
     q_words = set(re.findall(r"\w+", q))
-    print(f"[RegGraph RAG] Incoming query: {raw_q!r} (is_sample={current_state.is_sample})")
+    openai_key = _extract_openai_key(request)
+    model_used = None
+    print(f"[RegGraph RAG] Incoming query: {raw_q!r} (openai={bool(openai_key)})")
 
-    if current_state.is_sample:
+    if openai_key:
+        answer, citations, confidence = await _query_with_openai(openai_key, raw_q, current_state)
+        model_used = OPENAI_DEFAULT_MODEL
+    elif current_state.is_sample:
         answer, citations, confidence = _query_sample_contract(raw_q, q, q_words)
     else:
         answer, citations, confidence = _query_dynamic_document(raw_q, q, q_words)
@@ -1046,7 +1255,8 @@ async def execute_semantic_query(payload: QueryRequest):
         "answer": answer,
         "citations": citations,
         "confidence": confidence,
-        "document": current_state.filename
+        "document": current_state.filename,
+        "model_used": model_used,
     }
 
 
@@ -1077,14 +1287,14 @@ async def get_executive_summary():
         "rules_count": current_state.rules_count,
         "flagged_count": current_state.flagged_count,
         "profile": {
-            "party1_name": profile.get("party1_name", "Apex Corp"),
-            "party2_name": profile.get("party2_name", "CloudVendor Inc"),
-            "gov_state": profile.get("gov_state", "Delaware"),
-            "court_venue": profile.get("court_venue", "Delaware Courts"),
-            "liab_cap_str": profile.get("liab_cap_str", "2× Annual Fees")
+            "party1_name": profile.get("party1_name") or current_state.filename,
+            "party2_name": profile.get("party2_name") or "Regulated Stakeholders",
+            "gov_state": profile.get("gov_state") or "Applicable Law",
+            "court_venue": profile.get("court_venue") or "Applicable Forum",
+            "liab_cap_str": profile.get("liab_cap_str") or "Section-defined limit"
         },
         "cards": current_state.summary_cards,
-        "timeline": f"Upload Indexed ({current_state.filename}) → {current_state.page_count} Pages Parsed → {len(current_state.graph_nodes)} Graph Entities → {current_state.rules_count} Rules Checked"
+        "timeline": profile.get("timeline") or f"Upload Indexed ({current_state.filename}) → {current_state.page_count} Pages Parsed → {len(current_state.graph_nodes)} Graph Entities → {current_state.rules_count} Rules Checked"
     }
 
 

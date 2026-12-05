@@ -778,6 +778,13 @@ html.light .status-pill-ready {
   }
 }
 
+@media (min-width: 1181px) and (max-height: 759px) {
+  .graph-stage-card,
+  .workspace-right-col {
+    min-height: 500px;
+  }
+}
+
 /* Graph Stage Card */
 .graph-stage-card {
   padding: 16px 20px 16px;

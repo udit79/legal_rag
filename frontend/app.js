@@ -19,6 +19,7 @@ const App = {
   })(),
   apiMode: localStorage.getItem('reg_api_mode') || 'auto', // 'auto' | 'live' | 'standalone'
   apiToken: localStorage.getItem('reg_api_token') || '',
+  openAiKey: localStorage.getItem('reg_openai_key') || '',
   graphSource: localStorage.getItem('reg_graph_source') || 'hybrid', // 'neo4j' | 'd3' | 'hybrid'
   physicsParams: {
     repulsion: parseInt(localStorage.getItem('reg_phys_repulsion') || '-240', 10),
@@ -54,8 +55,21 @@ function demoUrl(path) {
   return `${base}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
+function effectiveOpenAiKey() {
+  const direct = (App.openAiKey || '').trim();
+  if (direct) return direct;
+  const fallbackTok = (App.apiToken || '').trim();
+  return fallbackTok.startsWith('sk-') ? fallbackTok : '';
+}
+
 function apiHeaders() {
-  return App.apiToken ? { 'Authorization': `Bearer ${App.apiToken}` } : {};
+  const tok = (App.apiToken || '').trim();
+  return (tok && !tok.startsWith('sk-')) ? { 'Authorization': `Bearer ${tok}` } : {};
+}
+
+function demoHeaders() {
+  const key = effectiveOpenAiKey();
+  return key ? { 'X-OpenAI-API-Key': key } : {};
 }
 
 function apiErrorMessage(payload, statusCode) {
@@ -206,7 +220,7 @@ async function executeDocumentAnalyticsFlow() {
     } catch (liveErr) {
       if (App.apiMode === 'live') throw liveErr;
       usedDemo = true;
-      response = await fetch(demoUrl('/api/upload'), { method: 'POST', body: formData });
+      response = await fetch(demoUrl('/api/upload'), { method: 'POST', headers: demoHeaders(), body: formData });
     }
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(apiErrorMessage(payload, response.status));
@@ -495,6 +509,7 @@ function drawFastBezierRealWave(canvasId, normalizedData, time, strokeColor, gra
 
 let graphAnimId = null;
 let graphListenersAttached = false;
+let activeGraphResizeHandler = null;
 
 function initGraph() {
   const canvas = document.getElementById('graphRendererCanvas');
@@ -513,11 +528,11 @@ function initGraph() {
 
   function getOrbitGeometry(w, h) {
     const cx = w * 0.50;
-    const cy = h * 0.465;
-    const safeRx = Math.max(115, w * 0.50 - 82);
-    const safeRy = Math.max(105, Math.min(cy - 30, h - cy - 64));
+    const cy = h * 0.455;
+    const safeRx = Math.max(105, w * 0.50 - 94);
+    const safeRy = Math.max(96, Math.min(cy - 34, h - cy - 78));
     const outerR = Math.min(safeRx, safeRy);
-    const innerR = Math.max(76, outerR * 0.56);
+    const innerR = Math.max(70, outerR * 0.56);
     const midR = outerR * 0.78;
     return { cx, cy, innerR, midR, outerR };
   }
@@ -639,8 +654,8 @@ function initGraph() {
       n.x += n.vx;
       n.y += n.vy;
 
-      n.x = Math.max(n.r + 36, Math.min(width - n.r - 36, n.x));
-      n.y = Math.max(n.r + 24, Math.min(height - n.r - 56, n.y));
+      n.x = Math.max(n.r + 56, Math.min(width - n.r - 56, n.x));
+      n.y = Math.max(n.r + 28, Math.min(height - n.r - 68, n.y));
     });
   }
 
@@ -735,42 +750,49 @@ function initGraph() {
       ctx.textBaseline = 'middle';
       ctx.fillText(n.icon, n.x, n.y);
 
-      // Node Label (Smart placement & Clamped Bounds so NO words are EVER cut off)
+      // Node Label (Measure BOTH primary label & sublabel so pill NEVER clips text)
       ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
-      const textWidth = ctx.measureText(n.label).width;
+      const labelWidth = ctx.measureText(n.label || '').width;
+      let subWidth = 0;
+      if (n.sub) {
+        ctx.font = '500 9.5px "Plus Jakarta Sans", sans-serif';
+        subWidth = ctx.measureText(n.sub).width;
+      }
+      const textWidth = Math.max(labelWidth, subWidth);
 
-      const pillW = textWidth + 14;
+      const pillW = textWidth + 18;
       let pillX = n.x - pillW / 2;
       pillX = Math.max(8, Math.min(width - pillW - 8, pillX));
       const textX = pillX + pillW / 2;
 
       // If node is close to bottom, flip the label pill ABOVE the node
-      const placeAbove = (n.y > height - 68);
-      const pillH = n.sub ? 32 : 18;
+      const placeAbove = (n.y > height - 74);
+      const pillH = n.sub ? 33 : 19;
       let pillY = placeAbove ? (n.y - n.r - pillH - 6) : (n.y + n.r + 6);
       pillY = Math.max(6, Math.min(height - pillH - 6, pillY));
 
       ctx.beginPath();
       if (ctx.roundRect) {
-        ctx.roundRect(pillX, pillY, pillW, pillH, 5);
+        ctx.roundRect(pillX, pillY, pillW, pillH, 6);
       } else {
         ctx.rect(pillX, pillY, pillW, pillH);
       }
-      ctx.fillStyle = isDark ? 'rgba(3, 6, 20, 0.88)' : 'rgba(255, 255, 255, 0.95)';
+      ctx.fillStyle = isDark ? 'rgba(3, 6, 20, 0.90)' : 'rgba(255, 255, 255, 0.96)';
       ctx.fill();
-      ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(99, 102, 241, 0.2)';
+      ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(99, 102, 241, 0.22)';
       ctx.lineWidth = 1;
       ctx.stroke();
 
+      ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
       ctx.fillStyle = isDark ? '#ffffff' : '#090d20';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      ctx.fillText(n.label, textX, pillY + 3);
+      ctx.fillText(n.label || '', textX, pillY + 3.5);
 
       if (n.sub) {
         ctx.font = '500 9.5px "Plus Jakarta Sans", sans-serif';
-        ctx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.65)' : '#64748b';
-        ctx.fillText(n.sub, textX, pillY + 17);
+        ctx.fillStyle = isDark ? 'rgba(255, 255, 255, 0.68)' : '#64748b';
+        ctx.fillText(n.sub, textX, pillY + 18);
       }
     });
 
@@ -821,6 +843,10 @@ function initGraph() {
           n.y = n.homeY;
         } else {
           assignNodeHome(n, n.satIdx ?? -1, geom);
+          n.x = n.homeX;
+          n.y = n.homeY;
+          n.vx = 0;
+          n.vy = 0;
         }
       });
     }
@@ -856,9 +882,14 @@ function initGraph() {
     document.body.style.cursor = '';
   }
 
+  if (activeGraphResizeHandler) {
+    window.removeEventListener('resize', activeGraphResizeHandler);
+  }
+  activeGraphResizeHandler = handleGraphResize;
+  window.addEventListener('resize', activeGraphResizeHandler, { passive: true });
+
   if (!graphListenersAttached) {
     graphListenersAttached = true;
-    window.addEventListener('resize', handleGraphResize, { passive: true });
 
     canvas.addEventListener('mousedown', (e) => {
       const rect = canvas.getBoundingClientRect();
@@ -1138,7 +1169,7 @@ async function submitCurrentQuestion() {
       usedDemo = true;
       response = await fetch(demoUrl('/api/query'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...demoHeaders(), 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: query })
       });
     }
@@ -1171,6 +1202,7 @@ function appendDemoChatAnswer(data) {
   const citations = Array.isArray(data.citations) ? data.citations : [];
   const pills = citations.map(c => `<span class="chat-citation-pill">📌 ${escapeHtml(c)}</span>`).join(' ');
   const confPct = Math.round((data.confidence !== undefined ? data.confidence : 0.96) * 100);
+  const modelTag = data.model_used ? `<span class="chat-conf-badge" style="margin-right:6px;">⚡ OpenAI ${escapeHtml(data.model_used)}</span>` : '';
   row.innerHTML = `
     <div class="ai-avatar-square-sm">AI</div>
     <div class="chat-ai-bubble retrieval-response">
@@ -1178,7 +1210,7 @@ function appendDemoChatAnswer(data) {
       ${pills ? `<div class="chat-citations-wrap">${pills}</div>` : ''}
       <div class="chat-meta-bar">
         <span>Grounded in <strong>${escapeHtml(data.document || App.stagedDocName)}</strong></span>
-        <span class="chat-conf-badge">✓ ${confPct}% Match</span>
+        <span>${modelTag}<span class="chat-conf-badge">✓ ${confPct}% Match</span></span>
       </div>
     </div>
   `;
@@ -1999,14 +2031,31 @@ async function testApiConnection(showAlert = false) {
   if (App.apiMode !== 'live') {
     const demoStart = performance.now();
     try {
-      const demoRes = await fetch(demoUrl('/api/health'));
+      const verifyFlag = (showAlert || effectiveOpenAiKey()) ? '?verify_openai=1' : '';
+      const demoRes = await fetch(demoUrl(`/api/health${verifyFlag}`), { headers: demoHeaders() });
       const demoLatency = Math.round(performance.now() - demoStart);
       if (demoRes.ok) {
+        const healthData = await demoRes.json().catch(() => ({}));
+        const oaiStatus = healthData.openai_status || 'not_configured';
+        const oaiDetail = healthData.openai_detail || '';
+        const pillSuffix = oaiStatus === 'valid' ? ' · OpenAI' : (oaiStatus === 'invalid' ? ' · OpenAI Err' : ' · Local');
         statusEls.forEach(el => {
-          if (el) el.innerHTML = `<span style="width: 7px; height: 7px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981;"></span> <span>Connected (${demoLatency}ms · Local)</span>`;
+          if (el) el.innerHTML = `<span style="width: 7px; height: 7px; border-radius: 50%; background: ${oaiStatus === 'invalid' ? '#f59e0b' : '#10b981'}; box-shadow: 0 0 8px ${oaiStatus === 'invalid' ? '#f59e0b' : '#10b981'};"></span> <span>Connected (${demoLatency}ms${pillSuffix})</span>`;
         });
-        if (detailsEl) detailsEl.innerHTML = `<span style="color:var(--emerald-text); font-weight:600;">● Local UI Server Active (${demoLatency}ms): :8000 Graph RAG backend offline, using local /api/* engine.</span>`;
-        if (showAlert) alert(`Local UI server connected (${demoLatency}ms).`);
+        if (detailsEl) {
+          if (oaiStatus === 'valid') {
+            detailsEl.innerHTML = `<span style="color:var(--emerald-text); font-weight:600;">● Local Engine + OpenAI API Key Verified (${demoLatency}ms · ${escapeHtml(healthData.openai_model || 'gpt-4o-mini')}).</span>`;
+          } else if (oaiStatus === 'invalid') {
+            detailsEl.innerHTML = `<span style="color:var(--amber-text); font-weight:600;">⚠️ Local UI Active, but OpenAI key rejected: ${escapeHtml(oaiDetail)}</span>`;
+          } else {
+            detailsEl.innerHTML = `<span style="color:var(--emerald-text); font-weight:600;">● Local UI Server Active (${demoLatency}ms): :8000 backend offline; add an OpenAI API key below for LLM answers.</span>`;
+          }
+        }
+        if (showAlert) {
+          if (oaiStatus === 'valid') alert(`Connected! Local UI server + OpenAI API key verified (${demoLatency}ms).`);
+          else if (oaiStatus === 'invalid') alert(`Local UI server connected, but OpenAI API key failed: ${oaiDetail}`);
+          else alert(`Local UI server connected (${demoLatency}ms).`);
+        }
         return true;
       }
     } catch (demoErr) {
@@ -2032,6 +2081,8 @@ function openSettingsModal(defaultTab = 'api') {
   if (urlInput) urlInput.value = App.apiBaseUrl || window.REGGRAPH_API_BASE_URL || 'http://127.0.0.1:8000';
   const modeSelect = document.getElementById('settingApiMode');
   if (modeSelect) modeSelect.value = App.apiMode;
+  const oaiInput = document.getElementById('settingOpenAiKey');
+  if (oaiInput) oaiInput.value = App.openAiKey || '';
   const tokenInput = document.getElementById('settingApiToken');
   if (tokenInput) tokenInput.value = App.apiToken || '';
   const graphSelect = document.getElementById('settingGraphSource');
@@ -2093,6 +2144,11 @@ function saveSettingsAndApply() {
     App.apiMode = modeSelect.value;
     localStorage.setItem('reg_api_mode', App.apiMode);
   }
+  const oaiInput = document.getElementById('settingOpenAiKey');
+  if (oaiInput) {
+    App.openAiKey = oaiInput.value.trim();
+    localStorage.setItem('reg_openai_key', App.openAiKey);
+  }
   const tokenInput = document.getElementById('settingApiToken');
   if (tokenInput) {
     App.apiToken = tokenInput.value.trim();
@@ -2110,8 +2166,53 @@ function saveSettingsAndApply() {
   }
 
   testApiConnection(false);
-  reloadGraphWithCurrentSettings();
   closeSettingsModal();
+  if (App.currentView === 'dashboard') {
+    if (effectiveOpenAiKey() && App.apiMode !== 'live') {
+      refreshActiveDocWithOpenAI();
+    } else {
+      reloadGraphWithCurrentSettings();
+    }
+  }
+}
+
+async function refreshActiveDocWithOpenAI() {
+  const loadStatus = document.getElementById('graphLoadStatus');
+  if (loadStatus) loadStatus.textContent = 'Analyzing active PDF with OpenAI (gpt-4o-mini)…';
+  try {
+    const res = await fetch(demoUrl('/api/analyze'), {
+      method: 'POST',
+      headers: { ...demoHeaders(), 'Content-Type': 'application/json' }
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(apiErrorMessage(payload, res.status));
+    if (payload.graph) {
+      const normalized = normalizeNeo4jGraph({
+        nodes: (payload.graph.nodes || []).map(n => ({ ...n, labels: [n.role || 'ENTITY'], properties: { ...n, name: n.label } })),
+        relationships: payload.graph.edges || []
+      });
+      App.backendNodes = normalized.nodes;
+      App.backendEdges = normalized.edges;
+      App.graphLoaded = true;
+      App.demoActive = true;
+      App.demoDocumentMeta = payload.document || App.demoDocumentMeta;
+      App.demoSummaryData = payload.summary || null;
+      App.demoRiskData = payload.risks || null;
+      renderSummaryAndRisksFromPayload(payload);
+      const pill = document.getElementById('graphNodesEdgesPill');
+      if (pill) pill.textContent = `${normalized.nodes.length} Nodes • ${normalized.edges.length} Edges (OpenAI)`;
+      const nodeCount = document.getElementById('graphNodeCount');
+      const edgeCount = document.getElementById('graphEdgeCount');
+      if (nodeCount) nodeCount.textContent = normalized.nodes.length.toLocaleString();
+      if (edgeCount) edgeCount.textContent = normalized.edges.length.toLocaleString();
+      syncWavesFromGraph(normalized.nodes, normalized.edges);
+      initGraph();
+    }
+    if (loadStatus) loadStatus.textContent = `OpenAI analyzed ${payload.document?.name || App.stagedDocName}.`;
+  } catch (err) {
+    if (loadStatus) loadStatus.textContent = `OpenAI analysis error: ${err.message}`;
+    reloadGraphWithCurrentSettings();
+  }
 }
 
 function updateApiModeUI() {
