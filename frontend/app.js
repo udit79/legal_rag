@@ -228,8 +228,8 @@ function updateWaveCanvasDimensions() {
   ['cyanWaveCanvas', 'redWaveCanvas'].forEach(id => {
     const c = document.getElementById(id);
     if (c) {
-      const w = c.clientWidth || 180;
-      const h = c.clientHeight || 44;
+      const w = c.clientWidth || 82;
+      const h = c.clientHeight || 28;
       if (c.width !== Math.floor(w * dpr) || c.height !== Math.floor(h * dpr)) {
         c.width = Math.floor(w * dpr);
         c.height = Math.floor(h * dpr);
@@ -1478,14 +1478,33 @@ function executeCypherInSettings() {
 }
 
 function toggleChatExpanded() {
+  const panel = document.getElementById('bottomWorkspacePanel');
   const card = document.querySelector('.qa-ai-bubble-card');
-  if (!card) return;
+  if (!panel && !card) return;
   App.isChatExpanded = !App.isChatExpanded;
-  card.classList.toggle('chat-expanded', App.isChatExpanded);
+  if (panel) panel.classList.toggle('panel-expanded', App.isChatExpanded);
+  if (card) card.classList.toggle('chat-expanded', App.isChatExpanded);
   const label = document.getElementById('chatExpandLabel');
   const icon = document.getElementById('chatExpandIcon');
   if (label) label.textContent = App.isChatExpanded ? 'Restore' : 'Expand';
   if (icon) icon.textContent = App.isChatExpanded ? '⤡' : '⤢';
+}
+
+function downloadActiveDocument() {
+  const docName = App.stagedDocName || 'Graph_Report';
+  const payload = {
+    document: docName,
+    nodes: App.nodes?.length || 0,
+    edges: App.edges?.length || 0,
+    chatHistory: App.chatHistory || []
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${docName.replace(/[^a-z0-9._-]/gi, '_')}_snapshot.json`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 function setChatHeight(height) {

@@ -235,10 +235,70 @@
       </div>
     </div>
 
-    <!-- TWO-COLUMN MAIN STAGE (GRAPH + DOCUMENT PROFILE) -->
-    <div class="main-two-col-grid">
+    <!-- COMPACT TOP DOCUMENT TELEMETRY STRIP -->
+    <div class="glass-panel doc-telemetry-strip">
+      <div class="telemetry-file-group">
+        <div class="pdf-icon-badge">PDF</div>
+        <div style="min-width: 0;">
+          <div id="docProfileFileName" class="telemetry-doc-title">Regulatory_Policy_Framework_2026.pdf</div>
+          <div style="display: flex; align-items: center; gap: 8px; margin-top: 2px;">
+            <span style="font-size: 11px; color: var(--text-muted);">2.4 MB</span>
+            <span class="badge-synthesized" style="padding: 2px 8px; font-size: 10px;"><span>✓</span> Synthesized</span>
+          </div>
+        </div>
+        <button onclick="downloadActiveDocument()" title="Download active document / report" class="glass-pill-btn" style="padding: 5px 10px; font-size: 13px; flex-shrink: 0;">⤓</button>
+      </div>
 
-      <!-- LEFT: RELATIONAL KNOWLEDGE GRAPH CARD (NO +- ZOOM BUTTONS) -->
+      <div class="telemetry-metrics-group">
+        <div class="metric-spark-card compact-spark blue-theme">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+            <div>
+              <div class="metric-top-bar">
+                <svg width="13" height="13" fill="none" stroke="#38bdf8" stroke-width="2" viewBox="0 0 24 24">
+                  <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+                  <polyline points="2 17 12 22 22 17"/>
+                  <polyline points="2 12 12 17 22 12"/>
+                </svg>
+                <span>Graph nodes</span>
+              </div>
+              <div class="metric-number-display compact-metric-num">
+                <span id="graphNodeCount">—</span>
+                <span id="graphNodeDelta" class="trend-badge-green">—</span>
+              </div>
+            </div>
+            <canvas id="cyanWaveCanvas" class="live-wave-canvas compact-wave-canvas"></canvas>
+          </div>
+        </div>
+
+        <div class="metric-spark-card compact-spark red-theme">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+            <div>
+              <div class="metric-top-bar">
+                <span style="color: #ef4444; font-size: 12px;">⚠️</span>
+                <span>Relationships</span>
+              </div>
+              <div class="metric-number-display compact-metric-num">
+                <span id="graphEdgeCount">—</span>
+                <span id="graphEdgeDelta" class="trend-badge-red">—</span>
+              </div>
+            </div>
+            <canvas id="redWaveCanvas" class="live-wave-canvas compact-wave-canvas"></canvas>
+          </div>
+        </div>
+
+        <div class="green-alert-banner compact-alert-banner">
+          <div class="green-check-orb">✓</div>
+          <div style="font-size: 11.5px; line-height: 1.3; color: var(--text-main); max-width: 240px;">
+            <strong id="graphLoadStatus">Connecting to the persisted Neo4j graph…</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SPLIT STUDIO WORKSPACE: GRAPH (LEFT HALF) + CHATTING & ANALYSIS (RIGHT HALF) -->
+    <div class="main-two-col-grid split-studio-grid">
+
+      <!-- LEFT: FULL-HEIGHT RELATIONAL KNOWLEDGE GRAPH -->
       <div class="glass-panel graph-stage-card">
 
         <!-- Header Toolbar inside Graph Card -->
@@ -263,7 +323,7 @@
           </div>
         </div>
 
-        <!-- Canvas Container (NO +- ZOOM BUTTONS) -->
+        <!-- Canvas Container -->
         <div class="canvas-interactive-wrapper" id="canvasBox">
           <canvas id="graphRendererCanvas"></canvas>
 
@@ -279,94 +339,17 @@
           <div id="neuralNodeTooltip"></div>
         </div>
 
-      </div>
-
-      <!-- RIGHT: DOCUMENT PROFILE CARD WITH REAL-DATA LIVE WAVES & 3 GLOSSY BUTTONS -->
-      <div class="glass-panel doc-profile-card">
-
-        <div>
-          <div class="doc-profile-header">
-            <div class="doc-profile-title">
-              <svg width="20" height="20" fill="none" stroke="#38bdf8" stroke-width="2.5" viewBox="0 0 24 24">
-                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/>
-              </svg>
-              <span>Document Profile</span>
-            </div>
-            <span class="badge-synthesized">
-              <span style="font-size: 11px;">✓</span> Synthesized
-            </span>
-          </div>
-
-          <!-- Document Filename Strip -->
-          <div style="font-size: 11.5px; color: var(--text-muted); margin-bottom: 6px;">Indexed Document</div>
-          <div class="doc-file-capsule">
-            <div style="display: flex; align-items: center; gap: 10px; overflow: hidden;">
-              <div class="pdf-icon-badge">PDF</div>
-              <div style="overflow: hidden;">
-                <div id="docProfileFileName" style="font-size: 12.5px; font-weight: 700; color: var(--text-main); text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">
-                  Regulatory_Policy_Framework_2026.pdf
-                </div>
-              </div>
-            </div>
-            <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-              <span style="font-size: 11px; color: var(--text-muted);">2.4 MB</span>
-              <button style="background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 14px;">⤓</button>
-            </div>
-          </div>
-
-          <div id="graphVisualAssets" class="graph-visual-assets" aria-live="polite">
-            Loading linked image evidence…
-          </div>
-
-          <!-- Two Metric Cards with REAL DATA LIVE FLOATING WAVES -->
-          <div class="metrics-row-grid">
-
-            <!-- Live counts populated from the graph API -->
-            <div class="metric-spark-card blue-theme">
-              <div class="metric-top-bar">
-                <svg width="14" height="14" fill="none" stroke="#38bdf8" stroke-width="2" viewBox="0 0 24 24">
-                  <polygon points="12 2 2 7 12 12 22 7 12 2"/>
-                  <polyline points="2 17 12 22 22 17"/>
-                  <polyline points="2 12 12 17 22 12"/>
-                </svg>
-                <span>Graph nodes</span>
-              </div>
-              <div class="metric-number-display">
-                <span id="graphNodeCount">—</span>
-                <span id="graphNodeDelta" class="trend-badge-green">—</span>
-              </div>
-              <!-- Real-Data Floating Wave Canvas -->
-              <canvas id="cyanWaveCanvas" class="live-wave-canvas"></canvas>
-            </div>
-
-            <!-- Relationship count from the graph API -->
-            <div class="metric-spark-card red-theme">
-              <div class="metric-top-bar">
-                <span style="color: #ef4444; font-size: 13px;">⚠️</span>
-                <span>Relationships</span>
-              </div>
-              <div class="metric-number-display">
-                <span id="graphEdgeCount">—</span>
-                <span id="graphEdgeDelta" class="trend-badge-red">—</span>
-              </div>
-              <!-- Real-Data Floating Wave Canvas -->
-              <canvas id="redWaveCanvas" class="live-wave-canvas"></canvas>
-            </div>
-
-          </div>
-
-          <!-- Green Alert Banner -->
-          <div class="green-alert-banner">
-            <div class="green-check-orb">✓</div>
-            <div style="font-size: 12px; line-height: 1.45; color: var(--text-main);">
-              <strong id="graphLoadStatus">Connecting to the persisted Neo4j graph…</strong><br>
-              <span style="color: var(--text-muted);">Search returns source evidence and linked private images.</span>
-            </div>
-          </div>
+        <div id="graphVisualAssets" class="graph-visual-assets" aria-live="polite">
+          Loading linked image evidence…
         </div>
 
-        <!-- 3 CLEAN LIQUID GLASS ACTION ITEMS (MATCHING REFERENCE MOCKUP) -->
-        <div class="action-items-list">
+      </div>
+
+      <!-- RIGHT HALF: MODE SWITCHER + FULL-HEIGHT CHATTING / SUMMARY / RISK WORKSPACE -->
+      <div class="workspace-right-col">
+
+        <!-- 3 COMPACT LIQUID GLASS ACTION TABS DIRECTLY ABOVE CHAT WORKSPACE -->
+        <div class="action-items-list action-tabs-horizontal">
           <button id="actionPillBtn1" onclick="switchWorkspaceTab('qa')" class="action-row-item active-synced-row active-synced-pill" title="Inquire and interrogate document graph">
             <span class="action-item-num">01.</span>
             <span class="action-item-icon">💬</span>
@@ -389,12 +372,8 @@
           </button>
         </div>
 
-      </div>
-
-    </div>
-
-        <!-- BOTTOM WORKSPACE CARD: CONTROLLED BY THE 3 ACTION BUTTONS ABOVE -->
-    <div id="bottomWorkspacePanel" class="glass-panel bottom-workspace-card">
+        <!-- CHATTING & ANALYSIS WORKSPACE PANEL -->
+        <div id="bottomWorkspacePanel" class="glass-panel bottom-workspace-card">
 
       <!-- VIEW 1: ASK GROUNDED QUESTIONS (Q&A) -->
       <div id="viewQA" class="qa-content-block">
@@ -705,6 +684,8 @@
       </div>
 
     </div>
+      </div> <!-- closes .workspace-right-col -->
+    </div> <!-- closes .split-studio-grid -->
 </div>
 
 </div>
