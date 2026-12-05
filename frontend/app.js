@@ -45,6 +45,11 @@ function apiUrl(path) {
   return `${apiBaseUrl()}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
+function demoUrl(path) {
+  const base = (window.location.protocol === 'file:' ? 'http://127.0.0.1:3000' : window.location.origin).replace(/\/+$/, '');
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
 function apiHeaders() {
   return App.apiToken ? { 'Authorization': `Bearer ${App.apiToken}` } : {};
 }
@@ -171,15 +176,35 @@ async function executeDocumentAnalyticsFlow() {
   try {
     const formData = new FormData();
     formData.append('file', stagedFileObject);
-    const response = await fetch(apiUrl('/ingestion'), {
-      method: 'POST', headers: apiHeaders(), body: formData
-    });
+    let response;
+    let usedDemo = false;
+    try {
+      response = await fetch(apiUrl('/ingestion'), {
+        method: 'POST', headers: apiHeaders(), body: formData
+      });
+    } catch (liveErr) {
+      if (App.apiMode === 'live') throw liveErr;
+      usedDemo = true;
+      response = await fetch(demoUrl('/api/upload'), { method: 'POST', body: formData });
+    }
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(apiErrorMessage(payload, response.status));
+    if (usedDemo && payload.graph) {
+      const normalized = normalizeNeo4jGraph({
+        nodes: (payload.graph.nodes || []).map(n => ({ ...n, labels: [n.role || 'ENTITY'], properties: { ...n, name: n.label } })),
+        relationships: payload.graph.edges || []
+      });
+      App.backendNodes = normalized.nodes;
+      App.backendEdges = normalized.edges;
+      App.graphLoaded = true;
+      App.demoActive = true;
+    }
     if (pBar) pBar.style.width = '100%';
     if (pNum) pNum.textContent = 'Done';
     if (pTitle) pTitle.textContent = '✓ Ingestion completed';
-    if (pSub) pSub.textContent = `Ingestion returned ${payload.revised_chunks?.length ?? 0} chunks. Refreshing the current Neo4j graph; graph import is a separate operation.`;
+    if (pSub) pSub.textContent = usedDemo
+      ? `Parsed ${payload.document?.name || stagedFileObject.name} via local server.`
+      : `Ingestion returned ${payload.revised_chunks?.length ?? 0} chunks. Refreshing the current Neo4j graph; graph import is a separate operation.`;
     await new Promise(resolve => setTimeout(resolve, 400));
     finishProcessingAndEnterDashboard();
   } catch (error) {
@@ -1026,24 +1051,41 @@ async function submitCurrentQuestion() {
   try {
     const scope = [...(document.getElementById('chatDocumentScope')?.selectedOptions || [])]
       .map(option => option.value).filter(Boolean);
-    const response = await fetch(apiUrl('/chat'), {
-      method: 'POST',
-      headers: { ...apiHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        conversation_id: App.chatConversationId,
-        message: query,
-        doc_ids: scope,
-        skill_hint: App.pendingSkillHint
-      })
-    });
+    let response;
+    let usedDemo = false;
+    try {
+      response = await fetch(apiUrl('/chat'), {
+        method: 'POST',
+        headers: { ...apiHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          conversation_id: App.chatConversationId,
+          message: query,
+          doc_ids: scope,
+          skill_hint: App.pendingSkillHint
+        })
+      });
+    } catch (liveErr) {
+      if (App.apiMode === 'live') throw liveErr;
+      usedDemo = true;
+      response = await fetch(demoUrl('/api/query'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: query })
+      });
+    }
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(apiErrorMessage(payload, response.status));
-    App.chatConversationId = payload.conversation_id;
-    localStorage.setItem('legal_chat_conversation_id', App.chatConversationId);
     App.pendingSkillHint = null;
-    App.chatHistory.push({ role: 'assistant', content: payload.answer, citations: payload.citations || [], timestamp: new Date().toISOString() });
-    appendChatAnswer(payload.answer, payload.citations || []);
-    await loadConversationList();
+    if (usedDemo) {
+      App.chatHistory.push({ role: 'assistant', content: payload.answer, citations: payload.citations || [], confidence: payload.confidence, timestamp: new Date().toISOString() });
+      appendDemoChatAnswer(payload);
+    } else {
+      App.chatConversationId = payload.conversation_id;
+      localStorage.setItem('legal_chat_conversation_id', App.chatConversationId);
+      App.chatHistory.push({ role: 'assistant', content: payload.answer, citations: payload.citations || [], timestamp: new Date().toISOString() });
+      appendChatAnswer(payload.answer, payload.citations || []);
+      await loadConversationList();
+    }
   } catch (error) {
     App.pendingSkillHint = null;
     removeThinkingBubble();
@@ -1051,12 +1093,36 @@ async function submitCurrentQuestion() {
   }
 }
 
+function appendDemoChatAnswer(data) {
+  removeThinkingBubble();
+  const feed = document.getElementById('aiMessageFeed');
+  if (!feed) return;
+  const row = document.createElement('div');
+  row.className = 'chat-msg-row ai-msg-row';
+  const citations = Array.isArray(data.citations) ? data.citations : [];
+  const pills = citations.map(c => `<span class="chat-citation-pill">📌 ${escapeHtml(c)}</span>`).join(' ');
+  const confPct = Math.round((data.confidence !== undefined ? data.confidence : 0.96) * 100);
+  row.innerHTML = `
+    <div class="ai-avatar-square-sm">AI</div>
+    <div class="chat-ai-bubble retrieval-response">
+      <div class="chat-ai-body">${data.answer || ''}</div>
+      ${pills ? `<div class="chat-citations-wrap">${pills}</div>` : ''}
+      <div class="chat-meta-bar">
+        <span>Grounded in <strong>${escapeHtml(data.document || App.stagedDocName)}</strong></span>
+        <span class="chat-conf-badge">✓ ${confPct}% Match</span>
+      </div>
+    </div>
+  `;
+  feed.appendChild(row);
+  feed.scrollTop = feed.scrollHeight;
+}
+
 function startChatSkill(skill) {
   App.pendingSkillHint = skill;
   const input = document.getElementById('userQuestionInput');
   if (input) input.value = skill === 'summarization'
     ? 'Summarize the selected documents and cite the key pages.'
-    : 'Analyze risks, compliance gaps, obligations, and controls in the selected documents. Cite the evidence.';
+    : 'What are the risks, compliance gaps, obligations, and controls in the selected documents? Cite the evidence.';
   submitCurrentQuestion();
 }
 
@@ -1453,6 +1519,39 @@ async function reloadGraphWithCurrentSettings() {
     initGraph();
     return normalized;
   } catch (error) {
+    if (App.apiMode !== 'live') {
+      try {
+        const demoRes = await fetch(demoUrl('/api/graph'));
+        if (demoRes.ok) {
+          const demoData = await demoRes.json();
+          const demoNodes = (demoData.nodes || []).map(n => ({ ...n, labels: [n.role || 'ENTITY'], properties: { ...n, name: n.label } }));
+          const normalized = normalizeNeo4jGraph({ nodes: demoNodes, relationships: demoData.edges || [] });
+          App.backendNodes = normalized.nodes;
+          App.backendEdges = normalized.edges;
+          App.graphVisualAssets = [];
+          App.graphLoaded = true;
+          const pill = document.getElementById('graphNodesEdgesPill');
+          if (pill) pill.textContent = `${normalized.nodes.length} Nodes • ${normalized.edges.length} Edges (Local Demo)`;
+          const nodeCount = document.getElementById('graphNodeCount');
+          const edgeCount = document.getElementById('graphEdgeCount');
+          if (nodeCount) nodeCount.textContent = normalized.nodes.length.toLocaleString();
+          if (edgeCount) edgeCount.textContent = normalized.edges.length.toLocaleString();
+          const loadStatus = document.getElementById('graphLoadStatus');
+          if (loadStatus) loadStatus.textContent = `Connected to local UI graph (${demoData.document || 'Sample Document'}).`;
+          const profile = document.getElementById('docProfileFileName');
+          if (profile && demoData.document && App.stagedDocName === 'Current Neo4j corpus') {
+            App.stagedDocName = demoData.document;
+            profile.textContent = demoData.document;
+          }
+          renderGraphVisualAssets([]);
+          syncWavesFromGraph(normalized.nodes, normalized.edges);
+          initGraph();
+          return normalized;
+        }
+      } catch (demoErr) {
+        console.warn('Local demo graph fallback failed:', demoErr);
+      }
+    }
     App.backendNodes = [];
     App.backendEdges = [];
     App.graphVisualAssets = [];
@@ -1573,6 +1672,24 @@ async function testApiConnection(showAlert = false) {
     }
   } catch (err) {
     console.warn("API ping failed:", err);
+  }
+
+  if (App.apiMode !== 'live') {
+    const demoStart = performance.now();
+    try {
+      const demoRes = await fetch(demoUrl('/api/health'));
+      const demoLatency = Math.round(performance.now() - demoStart);
+      if (demoRes.ok) {
+        statusEls.forEach(el => {
+          if (el) el.innerHTML = `<span style="width: 7px; height: 7px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981;"></span> <span>Connected (${demoLatency}ms · Local)</span>`;
+        });
+        if (detailsEl) detailsEl.innerHTML = `<span style="color:var(--emerald-text); font-weight:600;">● Local UI Server Active (${demoLatency}ms): :8000 Graph RAG backend offline, using local /api/* engine.</span>`;
+        if (showAlert) alert(`Local UI server connected (${demoLatency}ms).`);
+        return true;
+      }
+    } catch (demoErr) {
+      console.warn("Local UI server ping failed:", demoErr);
+    }
   }
 
   statusEls.forEach(el => {
