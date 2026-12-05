@@ -399,29 +399,6 @@
           </div>
         </div>
 
-        <!-- Prompt suggestion chips row -->
-        <div class="qa-prompt-chips-row" style="margin-top: 4px;">
-          <button onclick="setQuestionText('What happens if either party terminates?')" class="prompt-chip">
-            ⚡ Termination liabilities (Section 8.2)
-          </button>
-          <button onclick="setQuestionText('What data privacy and encryption standards apply?')" class="prompt-chip">
-            🔒 Data privacy &amp; encryption (Section 11.2)
-          </button>
-          <button onclick="setQuestionText('Why is the IP indemnity dangerous?')" class="prompt-chip">
-            ⚖️ IP indemnity super-caps (Section 14.3)
-          </button>
-          <button onclick="setQuestionText('Which court has exclusive jurisdiction?')" class="prompt-chip">
-            🏛️ Delaware jurisdiction (Section 16.2)
-          </button>
-        </div>
-
-        <div class="chat-scope-controls" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0;">
-          <button id="newChatButton" class="glass-pill-btn" type="button" onclick="startNewConversation()">＋ New chat</button>
-          <select id="chatConversationList" class="settings-select" aria-label="Open conversation" onchange="openSelectedConversation()" style="min-width:190px;max-width:300px;"><option value="">New conversation</option></select>
-          <select id="chatDocumentScope" class="settings-select" aria-label="Conversation document scope" multiple size="1" title="Select fully ingested documents; leave empty for all available documents" style="min-width:220px;max-width:360px;"></select>
-          <button class="glass-pill-btn" type="button" onclick="startChatSkill('summarization')">Summarize</button>
-          <button class="glass-pill-btn" type="button" onclick="startChatSkill('risk_analysis')">Risk analysis</button>
-        </div>
         <div class="qa-ai-bubble-card" style="padding: 14px 16px; flex-direction: column; align-items: stretch; position: relative;">
           <div id="aiMessageFeed" class="chat-messages-container">
             <div class="chat-msg-row ai-msg-row">
