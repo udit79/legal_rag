@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>RegGraph AI — Document Knowledge Platform</title>
+  <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
@@ -240,10 +241,10 @@
       <div class="telemetry-file-group">
         <div class="pdf-icon-badge">PDF</div>
         <div style="min-width: 0;">
-          <div id="docProfileFileName" class="telemetry-doc-title">Regulatory_Policy_Framework_2026.pdf</div>
+          <div id="docProfileFileName" class="telemetry-doc-title">No PDF loaded</div>
           <div style="display: flex; align-items: center; gap: 8px; margin-top: 2px;">
-            <span style="font-size: 11px; color: var(--text-muted);">2.4 MB</span>
-            <span class="badge-synthesized" style="padding: 2px 8px; font-size: 10px;"><span>✓</span> Synthesized</span>
+            <span id="docProfileFileSize" style="font-size: 11px; color: var(--text-muted);">—</span>
+            <span id="docStatusBadge" class="badge-synthesized" style="padding: 2px 8px; font-size: 10px;"><span>✓</span> Ready</span>
           </div>
         </div>
         <button onclick="downloadActiveDocument()" title="Download active document / report" class="glass-pill-btn" style="padding: 5px 10px; font-size: 13px; flex-shrink: 0;">⤓</button>
@@ -357,17 +358,17 @@
             <span class="action-item-chevron">›</span>
           </button>
 
-          <button id="actionPillBtn2" class="action-row-item" onclick="startChatSkill('summarization')" title="Summarize in the current conversation">
+          <button id="actionPillBtn2" class="action-row-item" onclick="switchWorkspaceTab('summary')" title="View pre-analyzed summary for the loaded PDF">
             <span class="action-item-num">02.</span>
             <span class="action-item-icon">📄</span>
-            <span class="action-item-label">Summarize in chat</span>
+            <span class="action-item-label">Summarize Document</span>
             <span class="action-item-chevron">›</span>
           </button>
 
-          <button id="actionPillBtn3" class="action-row-item" onclick="startChatSkill('risk_analysis')" title="Analyze risks in the current conversation">
+          <button id="actionPillBtn3" class="action-row-item" onclick="switchWorkspaceTab('risk')" title="View identified risks and mitigations for the loaded PDF">
             <span class="action-item-num">03.</span>
             <span class="action-item-icon">⚠️</span>
-            <span class="action-item-label">Analyze risks in chat</span>
+            <span class="action-item-label">Analyze Risks</span>
             <span class="action-item-chevron">›</span>
           </button>
         </div>
@@ -405,7 +406,7 @@
               <div class="ai-avatar-square-sm">AI</div>
               <div class="chat-ai-bubble">
                 <div class="chat-ai-body">
-                  Ask about admitted PDF evidence. Risk analysis and summarization continue in this same conversation.
+                  Ask about admitted PDF evidence. Or switch to Tab 02 (Summarize Document) and Tab 03 (Analyze Risks) for pre-loaded PDF insights.
                 </div>
               </div>
             </div>
@@ -428,108 +429,46 @@
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
           <div>
             <h3 style="font-size: 16px; font-weight: 800; color: var(--text-main); margin-bottom: 3px;">
-              📋 Executive Agreement Summary
+              📋 Executive Document Summary
             </h3>
-            <p style="font-size: 12px; color: var(--text-muted);">
-              Key governance mandates, liability limitations, and compliance terms.
+            <p id="summaryDocSubtitle" style="font-size: 12px; color: var(--text-muted);">
+              Pre-analyzed governance mandates, obligations, and compliance terms for the loaded PDF.
             </p>
           </div>
-          
+          <button onclick="toggleChatExpanded()" class="chat-expand-btn" title="Toggle expanded summary view">
+            <span>⤢</span>
+            <span>Expand</span>
+          </button>
         </div>
 
         <!-- At-A-Glance Status Strip -->
         <div id="atAGlanceStrip" style="display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; border-radius: 12px; background: rgba(99, 102, 241, 0.08); border: 1px solid rgba(129, 140, 248, 0.25); flex-wrap: wrap; gap: 12px;">
           <div style="display: flex; align-items: center; gap: 12px; font-size: 12.5px;" id="atAGlanceDetails">
-            <span><strong>Parties:</strong> Apex Corp (Customer) &amp; CloudVendor Inc (Provider)</span>
-            <span style="color: var(--text-muted);">&bull;</span>
-            <span><strong>Jurisdiction:</strong> Delaware Courts</span>
-            <span style="color: var(--text-muted);">&bull;</span>
-            <span><strong>General Liability:</strong> Capped at 2&times; Fees</span>
+            <span>Awaiting PDF ingestion or Neo4j graph sync…</span>
           </div>
-          <span class="plain-badge-crit" id="atAGlanceBadge">⚠️ 1 Critical Risk to Amend</span>
+          <span class="plain-badge-safe" id="atAGlanceBadge">No PDF Loaded</span>
         </div>
 
-        <!-- 4 Core Synthesis Cards -->
+        <!-- 4 Core Synthesis Cards (Populated strictly from active PDF/graph) -->
         <div class="summary-matrix-grid" id="summaryCardsGrid">
-          
-          <!-- Card 1: Data Security -->
-          <div class="plain-card">
-            <div style="display: flex; align-items: center; justify-content: space-between;">
-              <div style="font-size: 14px; font-weight: 700; color: var(--text-main);">
-                🛡️ Data Security &amp; Privacy
-              </div>
-              <span class="plain-badge-safe">✓ Standard &amp; Safe</span>
-            </div>
-            <p style="font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);">
-              <strong>Summary:</strong> All customer data is encrypted with bank-grade AES-256 at rest and TLS 1.3 during transfer. The vendor must provide an independent SOC-2 security audit every year and permanently delete data when the contract ends.
-            </p>
-            <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">
-              Referenced: Section 9.4 (SOC-2 Audit) &amp; Section 11.2 (Encryption Standards)
-            </div>
+          <div class="plain-card" style="grid-column: 1 / -1;">
+            <div style="font-size: 13.5px; font-weight: 700; color: var(--text-main);">No document summary generated yet</div>
+            <p style="font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);">Attach and process a PDF document (or connect to a populated Neo4j graph) to inspect extracted clauses, entities, and compliance terms.</p>
           </div>
-
-          <!-- Card 2: Money & Liabilities -->
-          <div class="plain-card">
-            <div style="display: flex; align-items: center; justify-content: space-between;">
-              <div style="font-size: 14px; font-weight: 700; color: var(--text-main);">
-                💰 Money &amp; Liability Caps
-              </div>
-              <span class="plain-badge-safe">✓ Fair &amp; Mutual</span>
-            </div>
-            <p style="font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);">
-              <strong>Summary:</strong> Neither side can sue for more than 2 years worth of contract payments. If the cloud servers experience downtime, the customer receives up to a 10% monthly discount.
-            </p>
-            <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">
-              Referenced: Section 6.3 (SLA Credits) &amp; Section 14.1 (Liability Ceiling)
-            </div>
-          </div>
-
-          <!-- Card 3: The Big Danger -->
-          <div class="plain-card" style="border-color: rgba(239, 68, 68, 0.35);">
-            <div style="display: flex; align-items: center; justify-content: space-between;">
-              <div style="font-size: 14px; font-weight: 700; color: #ef4444;">
-                ⚠️ The Big Danger (IP Lawsuits)
-              </div>
-              <span class="plain-badge-crit">🔴 Needs Fixing</span>
-            </div>
-            <p style="font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);">
-              <strong>Summary:</strong> While general damages are capped, intellectual property lawsuits have <strong>no limit at all</strong>. If a third party sues over software patents, the vendor pays 100% of unlimited damages.
-            </p>
-            <div style="font-size: 11px; color: var(--red-soft-text); font-family: var(--font-mono);">
-              Referenced: Section 14.3 (Carve-outs from Liability Cap)
-            </div>
-          </div>
-
-          <!-- Card 4: Cancellation & Disputes -->
-          <div class="plain-card">
-            <div style="display: flex; align-items: center; justify-content: space-between;">
-              <div style="font-size: 14px; font-weight: 700; color: var(--text-main);">
-                ⚖️ Ending the Contract &amp; Disputes
-              </div>
-              <span class="plain-badge-warn">⚠️ Needs Attention</span>
-            </div>
-            <p style="font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);">
-              <strong>Summary:</strong> Either company can leave with 60 days notice. However, if a regulator investigates, the customer can cancel immediately with 0 days notice unless amended. Disputes go to Delaware Chancery Court.
-            </p>
-            <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">
-              Referenced: Section 8.2 (Immediate Cancellation) &amp; Section 16.2 (Delaware Venue)
-            </div>
-          </div>
-
         </div>
 
         <!-- Milestone Stepper Bar -->
         <div class="clause-stepper-row">
           <div style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-main);">
             <strong style="color: var(--accent-strong);">Timeline:</strong>
-            <span>Day 1 (Contract Starts) &rarr; Day 30 (SOC-2 Delivered) &rarr; Day 60 (Security Check) &rarr; Year 1 (Annual Renewal)</span>
+            <span id="summaryTimelineText">Pending document ingestion</span>
           </div>
-          <span style="font-family: var(--font-mono); font-size: 11px; color: var(--emerald-text); font-weight: 700;">● ALL 56 RULES VALIDATED</span>
+          <span id="summaryValidationBadge" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); font-weight: 700;">● NO DOCUMENT LOADED</span>
         </div>
 
       </div>
 
-      <!-- VIEW 3: DEEP RISK ANALYSIS (EASILY UNDERSTANDABLE + 1-CLICK REDLINES) -->
+      <!-- VIEW 3: DEEP RISK ANALYSIS (POPULATED STRICTLY FROM ACTIVE PDF/GRAPH) -->
       <div id="viewRisk" style="display: none; flex-direction: column; gap: 16px;">
 
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
@@ -537,125 +476,26 @@
             <h3 style="font-size: 16px; font-weight: 800; color: var(--text-main); margin-bottom: 3px;">
               ⚠️ Identified Risks &amp; Recommended Fixes
             </h3>
-            <p style="font-size: 12px; color: var(--text-muted);">
-              Clear explanations of the 3 legal exposure points and how to fix them before signing.
+            <p id="riskDocSubtitle" style="font-size: 12px; color: var(--text-muted);">
+              Pre-analyzed risk exposure points and remediation clauses grounded in the active PDF.
             </p>
           </div>
-          <div style="display: flex; gap: 8px;" id="riskHeaderBadges">
-            <span class="plain-badge-crit">1 Critical</span>
-            <span class="plain-badge-warn">1 Moderate</span>
-            <span class="plain-badge-safe">1 Advisory</span>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <div style="display: flex; gap: 8px;" id="riskHeaderBadges">
+              <span class="plain-badge-safe">0 Risks</span>
+            </div>
+            <button onclick="toggleChatExpanded()" class="chat-expand-btn" title="Toggle expanded risk view">
+              <span>⤢</span>
+              <span>Expand</span>
+            </button>
           </div>
         </div>
 
         <div id="riskDossiersList" style="display: flex; flex-direction: column; gap: 16px;">
-        <!-- Risk Dossier 1: Critical IP Indemnity -->
-        <div class="risk-dossier-card crit">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-            <div style="font-size: 14.5px; font-weight: 800; color: var(--text-main);">
-              🔴 Risk 1: Unlimited Financial Liability for Patent/IP Lawsuits
-            </div>
-            <span class="plain-badge-crit">CRITICAL EXPOSURE</span>
+          <div class="plain-card">
+            <div style="font-size: 13.5px; font-weight: 700; color: var(--text-main);">No risk dossiers generated yet</div>
+            <p style="font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);">Upload a PDF document to extract risk clauses, financial exposures, and recommended fixes directly from its pages.</p>
           </div>
-          
-          <div class="risk-explainer-box">
-            <strong>Risk Assessment:</strong>
-            Under Section 14.3, intellectual property lawsuits are excluded from the 2&times; liability cap. If someone claims the software infringes a patent, the vendor has to pay <strong>unlimited damages with no ceiling</strong>. A single patent lawsuit could cost $10M–$20M and bankrupt the company.
-          </div>
-
-          <div class="solution-box" style="margin-top: 8px;">
-            <strong>How to Fix It:</strong> Add a secondary "super-cap" limiting maximum payout to <strong>$5,000,000 USD</strong> or 5&times; annual fees.
-          </div>
-
-          <div class="risk-quote-box">
-            <strong>Original Contract Clause:</strong><br>
-            "14.3 Exclusions. The limitations of liability set forth in Section 14.1 shall not apply to damages, legal fees, or settlements resulting from Vendor's indemnification obligations under Section 12 (Intellectual Property)."
-          </div>
-
-          <div class="redline-copy-box">
-            <div>
-              <strong>Recommended Change to Paste:</strong>
-              <div style="font-family: var(--font-mono); font-size: 11.5px; margin-top: 4px; color: var(--accent-text);">
-                "...provided however that Vendor's aggregate indemnity liability under Section 12 shall not exceed $5,000,000 USD or 5× annual fees paid."
-              </div>
-            </div>
-            <button onclick="copyRedlineText(1)" id="copyRedlineBtn1" class="glass-pill-btn" style="padding: 5px 12px; font-size: 11px; flex-shrink: 0;">
-              Copy Redline
-            </button>
-          </div>
-        </div>
-
-        <!-- Risk Dossier 2: Immediate Cancellation -->
-        <div class="risk-dossier-card mod">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-            <div style="font-size: 14.5px; font-weight: 800; color: var(--text-main);">
-              🟡 Risk 2: Customer Can Cancel Immediately With Zero Notice
-            </div>
-            <span class="plain-badge-warn">MODERATE RISK</span>
-          </div>
-
-          <div class="risk-explainer-box mod">
-            <strong>Risk Assessment:</strong>
-            Section 8.2 allows the customer to cancel the contract instantly if any regulator sends an inquiry or question about the vendor. It gives <strong>0 days to explain or fix it</strong>.
-          </div>
-
-          <div class="solution-box" style="margin-top: 8px;">
-            <strong>How to Fix It:</strong> Require 30 days prior written notice and give the vendor a chance to clarify or resolve the inquiry.
-          </div>
-
-          <div class="risk-quote-box">
-            <strong>Original Contract Clause:</strong><br>
-            "8.2 Immediate Termination. Customer reserves the unilateral right to immediately terminate this Agreement without penalty upon receipt of any regulatory inquiry or subpoena regarding Vendor."
-          </div>
-
-          <div class="redline-copy-box">
-            <div>
-              <strong>Recommended Change to Paste:</strong>
-              <div style="font-family: var(--font-mono); font-size: 11.5px; margin-top: 4px; color: var(--accent-text);">
-                "...Customer may terminate only after delivering written notice detailing the inquiry and allowing Vendor thirty (30) days to clarify or remediate the finding."
-              </div>
-            </div>
-            <button onclick="copyRedlineText(2)" id="copyRedlineBtn2" class="glass-pill-btn" style="padding: 5px 12px; font-size: 11px; flex-shrink: 0;">
-              Copy Redline
-            </button>
-          </div>
-        </div>
-
-        <!-- Risk Dossier 3: 48h Breach Notice -->
-        <div class="risk-dossier-card adv">
-          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-            <div style="font-size: 14.5px; font-weight: 800; color: var(--text-main);">
-              🔵 Risk 3: Unrealistic 48-Hour Incident Notification Window
-            </div>
-            <span class="plain-badge-safe">ADVISORY</span>
-          </div>
-
-          <div class="risk-explainer-box adv">
-            <strong>Risk Assessment:</strong>
-            Section 11.4 forces the vendor to report any <em>suspected</em> security event within 48 hours. Standard law (GDPR) gives 72 hours and only applies to <em>confirmed</em> breaches. 48 hours on mere suspicion causes premature false alarms.
-          </div>
-
-          <div class="solution-box" style="margin-top: 8px;">
-            <strong>How to Fix It:</strong> Change to the industry-standard 72 hours for confirmed incidents involving personal data.
-          </div>
-
-          <div class="risk-quote-box">
-            <strong>Original Contract Clause:</strong><br>
-            "11.4 Incident Reporting. Vendor shall notify Customer in writing within forty-eight (48) hours of detecting any suspected or unverified access to customer data."
-          </div>
-
-          <div class="redline-copy-box">
-            <div>
-              <strong>Recommended Change to Paste:</strong>
-              <div style="font-family: var(--font-mono); font-size: 11.5px; margin-top: 4px; color: var(--accent-text);">
-                "...within seventy-two (72) hours of confirming an actual security incident involving unauthorized access to unencrypted personal data."
-              </div>
-            </div>
-            <button onclick="copyRedlineText(3)" id="copyRedlineBtn3" class="glass-pill-btn" style="padding: 5px 12px; font-size: 11px; flex-shrink: 0;">
-              Copy Redline
-            </button>
-          </div>
-        </div>
         </div>
 
       </div>

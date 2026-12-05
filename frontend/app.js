@@ -8,7 +8,7 @@ const App = {
   edges: [],
   graphLoaded: false,
   graphVisualAssets: [],
-  stagedDocName: 'Regulatory_Policy_Framework_2026.pdf',
+  stagedDocName: '',
   // Configuration & Settings State
   apiBaseUrl: (() => {
     const saved = localStorage.getItem('reg_api_url');
@@ -31,6 +31,10 @@ const App = {
   chatConversationId: localStorage.getItem('legal_chat_conversation_id') || null,
   chatDocuments: [],
   pendingSkillHint: null,
+  activeRedlines: {},
+  demoDocumentMeta: null,
+  demoSummaryData: null,
+  demoRiskData: null,
   // Graph & Risk Sparkline Curves (synced dynamically to loaded Neo4j / API graph data)
   entitiesDataNormalized: [0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14],
   flaggedDataNormalized: [0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14, 0.14]
@@ -80,7 +84,21 @@ function enterDashboardAnalyticsScreen() {
   document.getElementById('screenInitialUpload').style.display = 'none';
   document.getElementById('screenDashboardAnalytics').style.display = 'flex';
 
-  document.getElementById('docProfileFileName').textContent = App.stagedDocName;
+  const nameEl = document.getElementById('docProfileFileName');
+  if (nameEl) nameEl.textContent = App.stagedDocName;
+  const sizeEl = document.getElementById('docProfileFileSize');
+  if (sizeEl) {
+    if (App.demoDocumentMeta?.size_str) {
+      sizeEl.textContent = App.demoDocumentMeta.size_str;
+    } else if (stagedFileObject && Number.isFinite(stagedFileObject.size)) {
+      const mb = stagedFileObject.size / (1024 * 1024);
+      sizeEl.textContent = mb >= 0.1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(stagedFileObject.size / 1024))} KB`;
+    } else {
+      sizeEl.textContent = 'Graph Corpus';
+    }
+  }
+
+  switchWorkspaceTab('qa');
 
   // Initialize graph canvas & real-data live floating waves
   setTimeout(() => {
@@ -128,6 +146,9 @@ function stageSampleDocument() {
 function openExistingKnowledgeGraph() {
   stagedFileObject = null;
   App.stagedDocName = 'Current Neo4j corpus';
+  App.demoDocumentMeta = null;
+  App.demoSummaryData = null;
+  App.demoRiskData = null;
   enterDashboardAnalyticsScreen();
 }
 
@@ -198,6 +219,20 @@ async function executeDocumentAnalyticsFlow() {
       App.backendEdges = normalized.edges;
       App.graphLoaded = true;
       App.demoActive = true;
+      App.demoDocumentMeta = payload.document || null;
+      App.demoSummaryData = payload.summary || null;
+      App.demoRiskData = payload.risks || null;
+      if (payload.document?.name) App.stagedDocName = payload.document.name;
+      renderSummaryAndRisksFromPayload(payload);
+      resetChatThreadForDocument(App.stagedDocName, payload.document?.page_count);
+    } else {
+      App.demoDocumentMeta = {
+        name: App.stagedDocName,
+        size_str: stagedFileObject ? `${Math.max(1, Math.round(stagedFileObject.size / 1024))} KB` : 'PDF'
+      };
+      App.demoSummaryData = null;
+      App.demoRiskData = null;
+      resetChatThreadForDocument(App.stagedDocName);
     }
     if (pBar) pBar.style.width = '100%';
     if (pNum) pNum.textContent = 'Done';
@@ -1001,6 +1036,40 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function resetChatThreadForDocument(docName, pageCount) {
+  App.chatHistory = [];
+  App.chatConversationId = null;
+  App.pendingSkillHint = null;
+  const feed = document.getElementById('aiMessageFeed');
+  if (!feed) return;
+  feed.replaceChildren();
+  const row = document.createElement('div');
+  row.className = 'chat-msg-row ai-msg-row';
+  const avatar = document.createElement('div');
+  avatar.className = 'ai-avatar-square-sm';
+  avatar.textContent = 'AI';
+  const bubble = document.createElement('div');
+  bubble.className = 'chat-ai-bubble';
+  const body = document.createElement('div');
+  body.className = 'chat-ai-body';
+  const pageNote = pageCount ? ` (${pageCount} pages indexed)` : '';
+  body.textContent = `Indexed ${docName || 'document'}${pageNote}. Ask grounded questions below, or open Tab 02 (Summarize Document) and Tab 03 (Analyze Risks) for pre-loaded structured analysis.`;
+  bubble.appendChild(body);
+  row.append(avatar, bubble);
+  feed.appendChild(row);
+  feed.scrollTop = 0;
+}
+
+function scrollChatReplyIntoView(replyRow) {
+  const feed = document.getElementById('aiMessageFeed');
+  if (!feed || !replyRow) return;
+  requestAnimationFrame(() => {
+    const prev = replyRow.previousElementSibling;
+    const anchor = (prev && prev.classList.contains('user-msg-row')) ? prev : replyRow;
+    feed.scrollTop = Math.max(0, anchor.offsetTop - 8);
+  });
+}
+
 function appendUserMessage(text) {
   const feed = document.getElementById('aiMessageFeed');
   if (!feed) return;
@@ -1013,7 +1082,7 @@ function appendUserMessage(text) {
     </div>
   `;
   feed.appendChild(msgDiv);
-  feed.scrollTop = feed.scrollHeight;
+  feed.scrollTop = Math.max(0, msgDiv.offsetTop - 8);
 }
 
 function appendAiThinking() {
@@ -1030,7 +1099,7 @@ function appendAiThinking() {
     </div>
   `;
   feed.appendChild(thinkDiv);
-  feed.scrollTop = feed.scrollHeight;
+  scrollChatReplyIntoView(thinkDiv);
   return thinkDiv;
 }
 
@@ -1114,7 +1183,7 @@ function appendDemoChatAnswer(data) {
     </div>
   `;
   feed.appendChild(row);
-  feed.scrollTop = feed.scrollHeight;
+  scrollChatReplyIntoView(row);
 }
 
 function startChatSkill(skill) {
@@ -1249,7 +1318,7 @@ function appendChatAnswer(answer, citations) {
   }
   row.append(avatar, bubble);
   feed.appendChild(row);
-  feed.scrollTop = feed.scrollHeight;
+  scrollChatReplyIntoView(row);
 }
 
 function removeThinkingBubble() {
@@ -1332,7 +1401,7 @@ function appendRetrievalResults(results) {
   });
   row.append(avatar, bubble);
   feed.appendChild(row);
-  feed.scrollTop = feed.scrollHeight;
+  scrollChatReplyIntoView(row);
 }
 
 function appendRetrievalError(message) {
@@ -1345,22 +1414,235 @@ function appendRetrievalError(message) {
   bubble.textContent = `Retrieval failed: ${message}`;
   row.appendChild(bubble);
   feed.appendChild(row);
-  feed.scrollTop = feed.scrollHeight;
+  scrollChatReplyIntoView(row);
+}
+
+function renderSummaryAndRisksFromPayload(data) {
+  if (!data) return;
+  const docName = data.document?.name || data.document || App.stagedDocName || 'Active PDF';
+  const summaryCards = Array.isArray(data.summary) ? data.summary : (Array.isArray(data.cards) ? data.cards : []);
+  const riskDossiers = Array.isArray(data.risks) ? data.risks : [];
+  const profile = data.profile || {};
+  const pageCount = data.document?.page_count || data.page_count || '';
+  const rulesCount = data.document?.rules_count || data.rules_count || '';
+
+  const subEl = document.getElementById('summaryDocSubtitle');
+  if (subEl) {
+    subEl.textContent = `Pre-analyzed summary generated from ${docName}${pageCount ? ` (${pageCount} pages)` : ''}.`;
+  }
+  const statusBadge = document.getElementById('docStatusBadge');
+  if (statusBadge) {
+    statusBadge.innerHTML = '<span>✓</span> Synthesized';
+  }
+
+  const glanceDetails = document.getElementById('atAGlanceDetails');
+  if (glanceDetails) {
+    const p1 = escapeHtml(profile.party1_name || docName);
+    const p2 = escapeHtml(profile.party2_name || 'Regulated Scope');
+    const gov = escapeHtml(profile.gov_state || 'Applicable Law');
+    const cap = escapeHtml(profile.liab_cap_str || 'Policy Ceiling');
+    glanceDetails.innerHTML = `
+      <span><strong>Scope:</strong> ${p1} &amp; ${p2}</span>
+      <span style="color: var(--text-muted);">&bull;</span>
+      <span><strong>Framework:</strong> ${gov}</span>
+      <span style="color: var(--text-muted);">&bull;</span>
+      <span><strong>Exposure Cap:</strong> ${cap}</span>
+    `;
+  }
+
+  const critCount = data.counts?.critical ?? riskDossiers.filter(r => r.severity_class === 'crit').length;
+  const modCount = data.counts?.moderate ?? riskDossiers.filter(r => r.severity_class === 'mod').length;
+  const advCount = data.counts?.advisory ?? riskDossiers.filter(r => r.severity_class === 'adv').length;
+
+  const glanceBadge = document.getElementById('atAGlanceBadge');
+  if (glanceBadge) {
+    if (critCount > 0) {
+      glanceBadge.className = 'plain-badge-crit';
+      glanceBadge.textContent = `⚠️ ${critCount} Critical Risk${critCount > 1 ? 's' : ''} Flagged`;
+    } else if (modCount > 0) {
+      glanceBadge.className = 'plain-badge-warn';
+      glanceBadge.textContent = `⚠️ ${modCount} Moderate Exposure${modCount > 1 ? 's' : ''}`;
+    } else {
+      glanceBadge.className = 'plain-badge-safe';
+      glanceBadge.textContent = '✓ Policy Review Ready';
+    }
+  }
+
+  const grid = document.getElementById('summaryCardsGrid');
+  if (grid && summaryCards.length) {
+    grid.replaceChildren();
+    for (const card of summaryCards) {
+      const div = document.createElement('div');
+      div.className = 'plain-card';
+      if (card.badge_class === 'plain-badge-crit') {
+        div.style.borderColor = 'rgba(239, 68, 68, 0.35)';
+      }
+      const badgeClass = ['plain-badge-safe', 'plain-badge-warn', 'plain-badge-crit'].includes(card.badge_class)
+        ? card.badge_class : 'plain-badge-safe';
+      div.innerHTML = `
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+          <div style="font-size: 14px; font-weight: 700; color: var(--text-main);">${escapeHtml(card.title || 'Summary Clause')}</div>
+          <span class="${badgeClass}">${escapeHtml(card.badge || '✓ Reviewed')}</span>
+        </div>
+        <p style="font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);">${card.summary || ''}</p>
+        <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">Referenced: ${escapeHtml(card.reference || docName)}</div>
+      `;
+      grid.appendChild(div);
+    }
+  }
+
+  const timelineEl = document.getElementById('summaryTimelineText');
+  if (timelineEl) {
+    timelineEl.textContent = data.timeline || `Upload Indexed (${docName}) → Graph Entities Extracted → Clauses & Obligations Mapped`;
+  }
+  const valBadge = document.getElementById('summaryValidationBadge');
+  if (valBadge) {
+    valBadge.textContent = rulesCount
+      ? `● ${rulesCount} CHECKS EXTRACTED FROM PDF`
+      : `● GRAPH SYNTHESIS ACTIVE`;
+  }
+
+  const riskSub = document.getElementById('riskDocSubtitle');
+  if (riskSub) {
+    riskSub.textContent = `Pre-analyzed risk exposure points and remediation guidance extracted from ${docName}.`;
+  }
+
+  const badgesEl = document.getElementById('riskHeaderBadges');
+  if (badgesEl) {
+    badgesEl.innerHTML = `
+      <span class="plain-badge-crit">${critCount} Critical</span>
+      <span class="plain-badge-warn">${modCount} Moderate</span>
+      <span class="plain-badge-safe">${advCount} Advisory</span>
+    `;
+  }
+
+  const riskList = document.getElementById('riskDossiersList');
+  if (riskList && riskDossiers.length) {
+    riskList.replaceChildren();
+    App.activeRedlines = {};
+    riskDossiers.forEach((risk, idx) => {
+      const id = risk.id ?? (idx + 1);
+      const sevClass = ['crit', 'mod', 'adv'].includes(risk.severity_class) ? risk.severity_class : 'mod';
+      const pillClass = sevClass === 'crit' ? 'plain-badge-crit' : (sevClass === 'mod' ? 'plain-badge-warn' : 'plain-badge-safe');
+      const explainerClass = sevClass === 'crit' ? 'risk-explainer-box' : `risk-explainer-box ${sevClass}`;
+      App.activeRedlines[id] = risk.redline || '';
+
+      const card = document.createElement('div');
+      card.className = `risk-dossier-card ${sevClass}`;
+      card.innerHTML = `
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px;">
+          <div style="font-size: 14.5px; font-weight: 800; color: var(--text-main);">${escapeHtml(risk.title || `Risk ${id}`)}</div>
+          <span class="${pillClass}">${escapeHtml(risk.severity_label || 'EXPOSURE')}</span>
+        </div>
+        <div class="${explainerClass}">
+          <strong>Risk Assessment:</strong> ${escapeHtml(risk.assessment || '')}
+        </div>
+        <div class="solution-box" style="margin-top: 8px;">
+          <strong>Recommended Fix:</strong> ${escapeHtml(risk.fix || '')}
+        </div>
+        <div class="risk-quote-box">
+          <strong>Document Evidence:</strong><br>${escapeHtml(risk.quote || '')}
+        </div>
+        <div class="redline-copy-box">
+          <div style="min-width: 0; flex: 1;">
+            <strong>Recommended Clause / Redline:</strong>
+            <div style="font-family: var(--font-mono); font-size: 11.5px; margin-top: 4px; color: var(--accent-text); word-break: break-word;">${escapeHtml(risk.redline || '')}</div>
+          </div>
+          <button onclick="copyRedlineText(${id})" id="copyRedlineBtn${id}" class="glass-pill-btn" style="padding: 5px 12px; font-size: 11px; flex-shrink: 0;">Copy Redline</button>
+        </div>
+      `;
+      riskList.appendChild(card);
+    });
+  }
+}
+
+function renderSummaryAndRisksFromGraph(nodes, edges, docName) {
+  if (!Array.isArray(nodes) || !nodes.length) return;
+  const risks = nodes.filter(n => n.type === 'risk' || /RISK|FINDING/i.test(n.role || ''));
+  const controls = nodes.filter(n => n.type === 'compliance' || /CONTROL|EVIDENCE/i.test(n.role || ''));
+  const obligations = nodes.filter(n => n.type === 'obligation' || /OBLIGATION|POLICY/i.test(n.role || ''));
+  const orgs = nodes.filter(n => n.type === 'entity' || n.type === 'hub' || /ORGANIZATION|APPLICATION|DOCUMENT/i.test(n.role || ''));
+
+  const namesList = xs => xs.slice(0, 4).map(n => `<strong>${escapeHtml(n.fullLabel || n.label)}</strong>`).join(', ');
+  const summaryCards = [
+    {
+      title: '🏛️ Entities & Corpus Scope',
+      badge: `✓ ${nodes.length} Nodes`,
+      badge_class: 'plain-badge-safe',
+      summary: `Active knowledge graph tracks <strong>${orgs.length || nodes.length}</strong> core entities/policies (${namesList(orgs) || namesList(nodes)}) across <strong>${edges.length}</strong> semantic relationships.`,
+      reference: docName || 'Neo4j Knowledge Graph'
+    },
+    {
+      title: '🛡️ Controls & Evidence Verification',
+      badge: controls.length ? `✓ ${controls.length} Verified` : '⚠️ Review Controls',
+      badge_class: controls.length ? 'plain-badge-safe' : 'plain-badge-warn',
+      summary: controls.length
+        ? `Mapped security & compliance controls: ${namesList(controls)}. Linked directly to governing policies in the graph.`
+        : `No standalone control nodes labeled yet in this slice; inspect linked obligations for safeguard terms.`,
+      reference: `${controls.length} Control/Evidence Nodes`
+    },
+    {
+      title: '⚠️ Identified Risk & Finding Nodes',
+      badge: risks.length ? `🔴 ${risks.length} Flagged` : '✓ Low Flagged',
+      badge_class: risks.length ? 'plain-badge-crit' : 'plain-badge-safe',
+      summary: risks.length
+        ? `Graph risk items detected: ${namesList(risks)}. Open Tab 03 (Analyze Risks) to review impact and recommended controls.`
+        : `No critical or high-severity risk nodes flagged in the loaded subgraph.`,
+      reference: `${risks.length} Risk/Finding Nodes`
+    },
+    {
+      title: '⚖️ Obligations & Governance Rules',
+      badge: `✓ ${obligations.length} Obligations`,
+      badge_class: 'plain-badge-safe',
+      summary: obligations.length
+        ? `Key contractual/regulatory obligations mapped: ${namesList(obligations)}.`
+        : `Cross-clause relationships link governing rules to organizational owners.`,
+      reference: `${obligations.length} Obligation/Policy Nodes`
+    }
+  ];
+
+  const riskDossiers = (risks.length ? risks : obligations.slice(0, 2)).slice(0, 4).map((node, idx) => {
+    const props = node.properties || {};
+    const linked = edges
+      .filter(e => e.s === node.id || e.t === node.id)
+      .slice(0, 3)
+      .map(e => e.rel || 'RELATES_TO');
+    const isCrit = /crit|high|uncapped|breach|risk/i.test(`${node.role} ${node.sub} ${props.severity || ''}`);
+    const sevClass = node.type === 'risk' ? (isCrit ? 'crit' : 'mod') : 'adv';
+    return {
+      id: idx + 1,
+      title: `${sevClass === 'crit' ? '🔴' : sevClass === 'mod' ? '🟡' : '🔵'} Risk ${idx + 1}: ${node.fullLabel || node.label}`,
+      severity_label: sevClass === 'crit' ? 'HIGH / CRITICAL' : (sevClass === 'mod' ? 'MODERATE EXPOSURE' : 'OBLIGATION CHECK'),
+      severity_class: sevClass,
+      assessment: props.description || props.summary || `Identified in ${docName || 'loaded PDF graph'} (${node.sub || node.role || 'Graph Node'}). Connected via ${linked.join(', ') || 'graph relationships'}.`,
+      fix: `Verify compensating controls and evidentiary documentation linked to "${node.fullLabel || node.label}" in Neo4j.`,
+      quote: props.clause_text || props.quote || `Node "${node.fullLabel || node.label}" · Labels: ${(node.properties?.labels || [node.role]).join(', ')}`,
+      redline: `Ensure formal control validation and documented sign-off covering ${node.fullLabel || node.label}.`
+    };
+  });
+
+  renderSummaryAndRisksFromPayload({
+    document: docName || App.stagedDocName,
+    rules_count: edges.length,
+    profile: {
+      party1_name: orgs[0]?.fullLabel || orgs[0]?.label || docName,
+      party2_name: orgs[1]?.fullLabel || orgs[1]?.label || `${nodes.length} Graph Nodes`,
+      gov_state: obligations[0]?.sub || 'Graph Corpus',
+      liab_cap_str: `${risks.length} Risk Nodes`
+    },
+    summary: summaryCards,
+    risks: riskDossiers,
+    timeline: `${docName} → ${nodes.length} Entities & Risks → ${controls.length} Controls → ${edges.length} Verified Edges`
+  });
 }
 
 function shortHash(value) {
   return typeof value === 'string' ? `${value.slice(0, 12)}…` : 'unknown';
 }
 function copyRedlineText(id) {
-  let redline = "";
-  let btnId = "copyRedlineBtn" + id;
-  if (id === 1) {
-    redline = "...provided however that Vendor's aggregate indemnity liability under Section 12 shall not exceed $5,000,000 USD or 5× annual fees paid.";
-  } else if (id === 2) {
-    redline = "...Customer may terminate only after delivering written notice detailing the inquiry and allowing Vendor thirty (30) days to clarify or remediate the finding.";
-  } else {
-    redline = "...within seventy-two (72) hours of confirming an actual security incident involving unauthorized access to unencrypted personal data.";
-  }
+  const btnId = "copyRedlineBtn" + id;
+  const redline = (App.activeRedlines && App.activeRedlines[id]) || "";
+  if (!redline) return;
 
   navigator.clipboard.writeText(redline).then(() => {
     const btn = document.getElementById(btnId);
@@ -1516,6 +1798,7 @@ async function reloadGraphWithCurrentSettings() {
       const profile = document.getElementById('docProfileFileName');
       if (profile && App.stagedDocName === 'Current Neo4j corpus') profile.textContent = fileLabel;
     }
+    renderSummaryAndRisksFromGraph(normalized.nodes, normalized.edges, App.stagedDocName);
     initGraph();
     return normalized;
   } catch (error) {
@@ -1543,8 +1826,31 @@ async function reloadGraphWithCurrentSettings() {
             App.stagedDocName = demoData.document;
             profile.textContent = demoData.document;
           }
+          const sizeEl = document.getElementById('docProfileFileSize');
+          if (sizeEl && demoData.size_str) sizeEl.textContent = demoData.size_str;
           renderGraphVisualAssets([]);
           syncWavesFromGraph(normalized.nodes, normalized.edges);
+          if (App.demoSummaryData && App.demoRiskData) {
+            renderSummaryAndRisksFromPayload({
+              document: App.demoDocumentMeta || demoData.document,
+              summary: App.demoSummaryData,
+              risks: App.demoRiskData
+            });
+          } else {
+            try {
+              const [sumRes, riskRes] = await Promise.all([
+                fetch(demoUrl('/api/summary')),
+                fetch(demoUrl('/api/risks'))
+              ]);
+              if (sumRes.ok && riskRes.ok) {
+                const sumJson = await sumRes.json();
+                const riskJson = await riskRes.json();
+                renderSummaryAndRisksFromPayload({ ...sumJson, ...riskJson });
+              }
+            } catch (srErr) {
+              renderSummaryAndRisksFromGraph(normalized.nodes, normalized.edges, demoData.document);
+            }
+          }
           initGraph();
           return normalized;
         }
@@ -1608,16 +1914,32 @@ function downloadActiveDocument() {
 
 function setChatHeight(height) {
   const messages = document.getElementById('aiMessageFeed');
+  const card = document.querySelector('.qa-ai-bubble-card');
+  const panel = document.getElementById('bottomWorkspacePanel');
   if (messages && Number.isFinite(height)) {
-    messages.style.height = `${Math.max(240, Math.min(900, height))}px`;
-    localStorage.setItem('reg_chat_height', messages.style.height);
+    const clamped = Math.max(240, Math.min(900, height));
+    messages.style.minHeight = `${Math.min(460, clamped)}px`;
+    localStorage.setItem('reg_chat_height', `${clamped}px`);
+    const shouldExpand = clamped >= 600;
+    App.isChatExpanded = shouldExpand;
+    if (panel) panel.classList.toggle('panel-expanded', shouldExpand);
+    if (card) card.classList.toggle('chat-expanded', shouldExpand);
+    const label = document.getElementById('chatExpandLabel');
+    const icon = document.getElementById('chatExpandIcon');
+    if (label) label.textContent = shouldExpand ? 'Restore' : 'Expand';
+    if (icon) icon.textContent = shouldExpand ? '⤡' : '⤢';
   }
 }
 
 function initChatResize() {
-  const messages = document.getElementById('aiMessageFeed');
   const savedHeight = localStorage.getItem('reg_chat_height');
-  if (messages && savedHeight) messages.style.height = savedHeight;
+  if (savedHeight) {
+    const px = parseInt(savedHeight, 10);
+    if (Number.isFinite(px) && px < 600) {
+      const messages = document.getElementById('aiMessageFeed');
+      if (messages) messages.style.minHeight = `${Math.max(240, Math.min(460, px))}px`;
+    }
+  }
 }
 
 function clearChatMessages() {
@@ -1819,6 +2141,14 @@ function updatePhysicsFromSlider() {
     document.getElementById('collisionValDisplay').textContent = col.value + 'px';
     localStorage.setItem('reg_phys_collision', col.value);
   }
+  if (App.nodes && App.nodes.length) {
+    App.nodes.forEach(n => {
+      if (!n.userPinned) {
+        n.vx += (Math.random() - 0.5) * 0.45;
+        n.vy += (Math.random() - 0.5) * 0.45;
+      }
+    });
+  }
 }
 
 function resetPhysicsDefaults() {
@@ -1838,6 +2168,7 @@ function resetPhysicsDefaults() {
   localStorage.removeItem('reg_phys_repulsion');
   localStorage.removeItem('reg_phys_distance');
   localStorage.removeItem('reg_phys_collision');
+  if (App.currentView === 'dashboard') initGraph();
 }
 
 // ------------------------------------------------------------------

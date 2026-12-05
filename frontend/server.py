@@ -45,230 +45,43 @@ app.add_middleware(
 # -----------------------------------------------------------------------------
 class DocumentState:
     def __init__(self):
-        self.filename: str = "Regulatory_Policy_Framework_2026.pdf"
-        self.file_size_str: str = "2.4 MB"
-        self.page_count: int = 14
-        self.source_sha256: str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        self.filename: str = ""
+        self.file_size_str: str = "—"
+        self.page_count: int = 0
+        self.source_sha256: str = ""
         self.chunks: List[Dict[str, Any]] = []
-        self.entities_count: int = 34
-        self.flagged_count: int = 3
-        self.rules_count: int = 56
+        self.entities_count: int = 0
+        self.flagged_count: int = 0
+        self.rules_count: int = 0
         self.graph_nodes: List[Dict[str, Any]] = []
         self.graph_edges: List[Dict[str, Any]] = []
-        self.entities_wave: List[float] = [0.22, 0.38, 0.35, 0.54, 0.68, 0.82, 0.78, 0.96]
-        self.flagged_wave: List[float] = [0.08, 0.09, 0.11, 0.12, 0.16, 0.38, 0.92, 0.48]
+        self.entities_wave: List[float] = []
+        self.flagged_wave: List[float] = []
         self.summary_cards: List[Dict[str, Any]] = []
         self.risk_dossiers: List[Dict[str, Any]] = []
-        self.is_sample: bool = True
+        self.is_sample: bool = False
         self.extracted_profile: Dict[str, Any] = {}
-        self._initialize_default_contract()
 
-    def _initialize_default_contract(self):
-        """Sets up default parsed state for Regulatory_Policy_Framework_2026.pdf"""
-        self.is_sample = True
-        self.filename = "Regulatory_Policy_Framework_2026.pdf"
-        self.graph_nodes = [
-            {"id": "cloud", "label": "CloudVendor Inc", "sub": "", "type": "hub", "r": 24, "icon": "☁", "color": "#8b5cf6", "role": "ORGANIZATION"},
-            {"id": "apex", "label": "Apex Corp", "sub": "Involves", "type": "entity", "r": 21, "icon": "🏛", "color": "#3b82f6", "role": "ORGANIZATION"},
-            {"id": "delaware", "label": "Delaware Jurisdiction", "sub": "Governed In", "type": "obligation", "r": 18, "icon": "⚖", "color": "#8b5cf6", "role": "POLICY"},
-            {"id": "uncapped", "label": "Uncapped IP Indemnity", "sub": "Bears Risk", "type": "risk", "r": 20, "icon": "⚠️", "color": "#ef4444", "role": "RISK"},
-            {"id": "soc2", "label": "SOC-2 Audit", "sub": "Provides", "type": "compliance", "r": 19, "icon": "🛡", "color": "#06b6d4", "role": "CONTROL"},
-            {"id": "aes", "label": "AES-256 Encryption", "sub": "Audits", "type": "compliance", "r": 19, "icon": "🔒", "color": "#10b981", "role": "CONTROL"},
-            {"id": "subproc", "label": "Sub-Processor Audit", "sub": "", "type": "compliance", "r": 17, "icon": "⚙", "color": "#06b6d4", "role": "CONTROL"},
-            {"id": "breach", "label": "72h Breach Notice", "sub": "", "type": "obligation", "r": 18, "icon": "⏱", "color": "#8b5cf6", "role": "OBLIGATION"},
-            {"id": "liability", "label": "2x Liability Cap", "sub": "", "type": "obligation", "r": 18, "icon": "🛡", "color": "#8b5cf6", "role": "OBLIGATION"},
-            {"id": "term", "label": "Termination (8.2)", "sub": "", "type": "risk", "r": 19, "icon": "⏱", "color": "#ef4444", "role": "RISK"}
-        ]
-        self.graph_edges = [
-            {"s": "apex", "t": "cloud", "pulse": 0.1, "rel": "IN_SCOPE_OF"},
-            {"s": "delaware", "t": "apex", "pulse": 0.3, "rel": "DEFINES"},
-            {"s": "delaware", "t": "uncapped", "pulse": 0.5, "rel": "DEFINES"},
-            {"s": "uncapped", "t": "cloud", "pulse": 0.7, "rel": "INDICATED_BY"},
-            {"s": "cloud", "t": "soc2", "pulse": 0.2, "rel": "SATISFIES"},
-            {"s": "cloud", "t": "aes", "pulse": 0.6, "rel": "SATISFIES"},
-            {"s": "aes", "t": "subproc", "pulse": 0.8, "rel": "SATISFIES"},
-            {"s": "cloud", "t": "breach", "pulse": 0.4, "rel": "DEFINES"},
-            {"s": "cloud", "t": "liability", "pulse": 0.9, "rel": "DEFINES"},
-            {"s": "apex", "t": "liability", "pulse": 0.15, "rel": "DEFINES"},
-            {"s": "apex", "t": "term", "pulse": 0.35, "rel": "INDICATED_BY"},
-            {"s": "liability", "t": "breach", "pulse": 0.65, "rel": "SUPPORTS"},
-            {"s": "uncapped", "t": "soc2", "pulse": 0.85, "rel": "EVALUATES"}
-        ]
-        self.summary_cards = [
-            {
-                "id": "mandates",
-                "title": "🛡️ Security & Technical Mandates",
-                "badge": "✓ Standard & Safe",
-                "badge_class": "plain-badge-safe",
-                "summary": "All customer data is encrypted with bank-grade AES-256 at rest and TLS 1.3 during transfer. The vendor must provide an independent SOC-2 security audit every year and permanently delete data when the contract ends.",
-                "reference": "Referenced: Section 9.4 (SOC-2 Audit) & Section 11.2 (Encryption Standards)"
-            },
-            {
-                "id": "liabilities",
-                "title": "💰 Money & Liability Caps",
-                "badge": "✓ Fair & Mutual",
-                "badge_class": "plain-badge-safe",
-                "summary": "Neither side can sue for more than 2 years worth of contract payments. If the cloud servers experience downtime, the customer receives up to a 10% monthly discount.",
-                "reference": "Referenced: Section 6.3 (SLA Credits) & Section 14.1 (Liability Ceiling)"
-            },
-            {
-                "id": "danger",
-                "title": "⚠️ The Big Danger (IP Lawsuits)",
-                "badge": "🔴 Needs Fixing",
-                "badge_class": "plain-badge-crit",
-                "summary": "While general damages are capped, intellectual property lawsuits have no limit at all. If a third party sues over software patents, the vendor pays 100% of unlimited damages.",
-                "reference": "Referenced: Section 14.3 (Carve-outs from Liability Cap)"
-            },
-            {
-                "id": "disputes",
-                "title": "⚖️ Ending the Contract & Disputes",
-                "badge": "⚠️ Needs Attention",
-                "badge_class": "plain-badge-warn",
-                "summary": "Either company can leave with 60 days notice. However, if a regulator investigates, the customer can cancel immediately with 0 days notice unless amended. Disputes go to Delaware Chancery Court.",
-                "reference": "Referenced: Section 8.2 (Immediate Cancellation) & Section 16.2 (Delaware Venue)"
-            }
-        ]
-        self.risk_dossiers = [
-            {
-                "id": 1,
-                "title": "🔴 Risk 1: Unlimited Financial Liability for Patent/IP Lawsuits",
-                "severity_label": "CRITICAL EXPOSURE",
-                "severity_class": "crit",
-                "assessment": "Under Section 14.3, intellectual property lawsuits are excluded from the 2× liability cap. If someone claims the software infringes a patent, the vendor has to pay unlimited damages with no ceiling. A single patent lawsuit could cost $10M–$20M and bankrupt the company.",
-                "fix": "Add a secondary 'super-cap' limiting maximum payout to $5,000,000 USD or 5× annual fees.",
-                "quote": "14.3 Exclusions. The limitations of liability set forth in Section 14.1 shall not apply to damages, legal fees, or settlements resulting from Vendor's indemnification obligations under Section 12 (Intellectual Property).",
-                "redline": "...provided however that Vendor's aggregate indemnity liability under Section 12 shall not exceed $5,000,000 USD or 5× annual fees paid."
-            },
-            {
-                "id": 2,
-                "title": "🟡 Risk 2: Customer Can Cancel Immediately With Zero Notice",
-                "severity_label": "MODERATE RISK",
-                "severity_class": "mod",
-                "assessment": "Section 8.2 allows the customer to cancel the contract instantly if any regulator sends an inquiry or question about the vendor. It gives 0 days to explain or fix it.",
-                "fix": "Require 30 days prior written notice and give the vendor a chance to clarify or resolve the inquiry.",
-                "quote": "8.2 Immediate Termination. Customer reserves the unilateral right to immediately terminate this Agreement without penalty upon receipt of any regulatory inquiry or subpoena regarding Vendor.",
-                "redline": "...Customer may terminate only after delivering written notice detailing the inquiry and allowing Vendor thirty (30) days to clarify or remediate the finding."
-            },
-            {
-                "id": 3,
-                "title": "🔵 Risk 3: Unrealistic 48-Hour Incident Notification Window",
-                "severity_label": "ADVISORY",
-                "severity_class": "adv",
-                "assessment": "Section 11.4 demands notice within 48 hours of any suspected security issue. Normal GDPR and industry standard is 72 hours of confirmed breach. 48 hours for merely 'suspected' events forces premature false alarms.",
-                "fix": "Align window to 72 hours of confirmed breach of unencrypted personal data.",
-                "quote": "11.4 Incident Reporting. Vendor shall notify Customer in writing within forty-eight (48) hours of detecting any suspected or unverified access to customer data.",
-                "redline": "...within seventy-two (72) hours of confirming an actual security incident involving unauthorized access to unencrypted personal data."
-            }
-        ]
-
-        # Rich legal text chunks indexed for high-precision semantic RAG search
-        self.chunks = [
-            {
-                "id": "sec-1",
-                "title": "Section 1.1: Parties and Scope",
-                "page": 1,
-                "text": "This Master Cloud Services Agreement is executed between Apex Corp, a Delaware corporation ('Customer'), and CloudVendor Inc, an enterprise cloud hosting provider ('Provider'). Governs the deployment, operation, and security compliance of enterprise cloud services.",
-                "keywords": {"parties", "party", "apex", "cloudvendor", "customer", "provider", "scope", "agreement", "contract", "who"}
-            },
-            {
-                "id": "sec-2",
-                "title": "Section 2: Service Level Agreement (SLA) & Uptime",
-                "page": 2,
-                "text": "Provider warrants an annual platform availability uptime of 99.9%. In the event of unscheduled downtime exceeding 0.1% within any calendar billing cycle, Customer is eligible for an automatic 10% monthly service fee credit upon written notification.",
-                "keywords": {"sla", "uptime", "downtime", "availability", "credit", "credits", "service", "performance", "outage"}
-            },
-            {
-                "id": "sec-6",
-                "title": "Section 6.1: Fees, Billing, and Payment Terms",
-                "page": 3,
-                "text": "All service fees are invoiced monthly in advance. Customer agrees to settle all valid, undisputed invoices within thirty (30) calendar days of invoice dispatch (Net 30). Late payments beyond forty-five (45) days accrue interest at 1.5% per month or the statutory maximum.",
-                "keywords": {"fees", "payment", "pay", "invoice", "invoicing", "billing", "net 30", "interest", "late", "cost", "price", "pricing", "terms"}
-            },
-            {
-                "id": "sec-8-1",
-                "title": "Section 8.1: Termination for Convenience",
-                "page": 5,
-                "text": "Either party may terminate this Agreement without cause or penalty at the end of the initial service term by delivering at least sixty (60) days prior written notice to the other party.",
-                "keywords": {"termination", "terminate", "convenience", "notice", "60 days", "leave", "cancel", "cancellation"}
-            },
-            {
-                "id": "sec-8-2",
-                "title": "Section 8.2: Immediate Regulatory Termination (Risk 2)",
-                "page": 5,
-                "text": "Customer reserves the unilateral right to immediately terminate this Agreement with zero days notice upon receipt of any regulatory inquiry, formal investigation, or subpoena involving Provider, without providing Provider any opportunity to cure or clarify.",
-                "keywords": {"immediate", "termination", "regulatory", "inquiry", "subpoena", "investigation", "cure", "risk 2", "zero notice"}
-            },
-            {
-                "id": "sec-9",
-                "title": "Section 9.4: Security Audits & Technical Mandates",
-                "page": 6,
-                "text": "Provider must undergo an annual independent third-party SOC-2 Type II audit examination and maintain ISO/IEC 27001 certification. Audit reports must be furnished to Customer within thirty (30) days of completion.",
-                "keywords": {"security", "audit", "soc-2", "soc 2", "iso 27001", "certification", "compliance", "inspection", "pentest", "technical"}
-            },
-            {
-                "id": "sec-11-2",
-                "title": "Section 11.2: Encryption Standards and Data Protection",
-                "page": 7,
-                "text": "All Customer personal and confidential data must be encrypted using AES-256 at rest across all storage volumes and backups, and TLS 1.3 for all data in transit across public and private networks. Data processing complies with GDPR and CCPA standards.",
-                "keywords": {"encryption", "encrypt", "aes", "aes-256", "tls", "tls 1.3", "privacy", "gdpr", "ccpa", "data protection", "standards"}
-            },
-            {
-                "id": "sec-11-4",
-                "title": "Section 11.4: Incident Reporting Window (Risk 3)",
-                "page": 8,
-                "text": "Provider shall notify Customer in writing within forty-eight (48) hours of detecting any suspected or unverified unauthorized access to customer records or production environments.",
-                "keywords": {"breach", "incident", "report", "reporting", "48 hours", "notification", "window", "risk 3", "suspected", "notice"}
-            },
-            {
-                "id": "sec-12",
-                "title": "Section 12: Intellectual Property and Proprietary Rights",
-                "page": 9,
-                "text": "Customer retains sole and exclusive title, ownership, and intellectual property rights in and to all Customer Data. Provider retains all intellectual property in the underlying cloud infrastructure, models, and platform software.",
-                "keywords": {"ip", "intellectual property", "ownership", "copyright", "patent", "license", "proprietary", "data"}
-            },
-            {
-                "id": "sec-14-1",
-                "title": "Section 14.1: General Limitation of Liability Cap",
-                "page": 10,
-                "text": "Except as set forth in Section 14.3, each party's total aggregate liability arising out of or related to this Agreement shall be strictly limited and capped at 2x the total contract fees paid by Customer during the twelve (12) months preceding the incident.",
-                "keywords": {"liability", "cap", "limitation", "2x", "ceiling", "damages", "aggregate", "fees paid", "limit"}
-            },
-            {
-                "id": "sec-14-3",
-                "title": "Section 14.3: Uncapped IP Indemnification Exposure (Risk 1)",
-                "page": 10,
-                "text": "The limitations of liability in Section 14.1 shall NOT apply to Provider's indemnification obligations under Section 12 for third-party intellectual property infringement claims. Provider's financial exposure for patent, copyright, or trademark litigation is completely uncapped and unlimited.",
-                "keywords": {"indemnity", "indemnification", "uncapped", "infringement", "patent", "lawsuit", "unlimited", "risk 1", "carve-out", "super-cap"}
-            },
-            {
-                "id": "sec-16-2",
-                "title": "Section 16.2: Governing Law & Jurisdiction",
-                "page": 12,
-                "text": "This Agreement and all disputes arising hereunder shall be governed by and construed in accordance with the laws of the State of Delaware (Delaware General Corporation Law). The parties submit to the exclusive venue and jurisdiction of the Delaware Court of Chancery.",
-                "keywords": {"governing law", "jurisdiction", "delaware", "chancery", "court", "venue", "law", "statutory", "legal"}
-            },
-            {
-                "id": "sec-16-4",
-                "title": "Section 16.4: Dispute Resolution & Executive Mediation",
-                "page": 13,
-                "text": "Prior to initiating litigation in court, the parties agree to a mandatory thirty (30) day executive escalation and mediation period where C-level officers must meet in good faith to resolve disputed issues.",
-                "keywords": {"dispute", "disputes", "mediation", "resolution", "negotiation", "arbitration", "litigation", "settlement"}
-            },
-            {
-                "id": "sec-11-3",
-                "title": "Section 11.3: Sub-processors & Vendor Controls",
-                "page": 8,
-                "text": "Provider must maintain a transparent registry of authorized sub-processors. Customer must be provided thirty (30) days prior notice before onboarding new third-party sub-processors, with the right to object on reasonable security grounds.",
-                "keywords": {"sub-processor", "sub-processors", "subprocessor", "third-party", "vendor", "audit", "registry"}
-            },
-            {
-                "id": "sec-15",
-                "title": "Section 15: Confidentiality & Non-Disclosure",
-                "page": 11,
-                "text": "Each party agrees to hold the other party's Confidential Information in strict confidence for a period of five (5) years following termination, employing at least the degree of care used for its own confidential assets of like importance.",
-                "keywords": {"confidential", "confidentiality", "nda", "non-disclosure", "secrets", "proprietary"}
-            }
-        ]
+    def _initialize_from_disk_or_empty(self):
+        """Loads an actual repository PDF from test_data/ if present; never uses hardcoded mock data."""
+        test_data_dir = BASE_DIR.parent / "test_data"
+        preferred = test_data_dir / "data_protection.pdf"
+        pdf_path = preferred if preferred.exists() else next(iter(sorted(test_data_dir.glob("*.pdf"))), None) if test_data_dir.exists() else None
+        if pdf_path and pdf_path.exists():
+            try:
+                _ingest_pdf_bytes_into_state(pdf_path.name, pdf_path.read_bytes(), self)
+                return
+            except Exception as exc:
+                print(f"[Init Warning] Failed to parse {pdf_path.name}: {exc}")
+        self.filename = ""
+        self.file_size_str = "—"
+        self.page_count = 0
+        self.chunks = []
+        self.graph_nodes = []
+        self.graph_edges = []
+        self.summary_cards = []
+        self.risk_dossiers = []
+        self.extracted_profile = {}
 
 current_state = DocumentState()
 
@@ -359,36 +172,79 @@ def extract_contract_intelligence(filename: str, pages_text: List[str], full_tex
                 elif len(uniq) == 1:
                     party1_name = party1_name or uniq[0]
 
+    # Regulatory / statutory authority detection when bilateral contract parties aren't matched
+    if not party1_name or not party2_name:
+        statute_orgs = re.findall(
+            r'\b(Reserve Bank of India|Central Government|Data Protection Board(?: of India)?|Data Fiduciary|Data Principal|Consent Manager|Regulated Entit(?:y|ies)|SEBI|CERT-In|Ministry of Electronics)\b',
+            preamble + "\n" + full_text[:8000],
+            re.IGNORECASE
+        )
+        if statute_orgs:
+            uniq_reg = []
+            seen_lower = set()
+            for raw_org in statute_orgs:
+                norm = " ".join(w.upper() if w.upper() in {"SEBI", "RBI", "CERT-IN", "GDPR", "DPDP"} else (w.lower() if w.lower() in {"of", "and"} else w.capitalize()) for w in raw_org.strip().split())
+                low_key = norm.lower()
+                if low_key not in seen_lower:
+                    seen_lower.add(low_key)
+                    uniq_reg.append(norm)
+            if not party1_name and uniq_reg:
+                party1_name = uniq_reg[0]
+                party1_role = "Regulated / Primary Entity"
+            if not party2_name and len(uniq_reg) >= 2:
+                party2_name = next((u for u in uniq_reg[1:] if u.lower() != party1_name.lower()), uniq_reg[1])
+                party2_role = "Authority / Counterparty"
+
     # Clean fallbacks
+    clean_title = Path(filename).stem.replace("_", " ").replace("-", " ").title()
     if not party1_name:
-        clean_title = Path(filename).stem.replace("_", " ").replace("-", " ").title()
-        party1_name = clean_title[:24]
-        party1_role = "Entity"
+        party1_name = clean_title[:28]
+        party1_role = "Document Entity"
     if not party2_name:
-        party2_name = "Designated Counterparty"
-        party2_role = "Counterparty"
+        party2_name = "Regulated Stakeholders"
+        party2_role = "Compliance Scope"
 
     # --- 2. GOVERNING LAW & JURISDICTION ---
     gov_m = re.search(r'(?:governed\s+by(?:,\s*and\s+construed\s+in\s+accordance\s+with,)?\s+the\s+laws\s+of\s+(?:the\s+State\s+of\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)|in\s+accordance\s+with\s+(?:the\s+)?laws\s+of\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?))', full_text, re.IGNORECASE)
-    gov_state = "Delaware"
     if gov_m:
-        gov_state = (gov_m.group(1) or gov_m.group(2) or "").strip() or "Delaware"
+        gov_state = (gov_m.group(1) or gov_m.group(2) or "").strip() or "Applicable Law"
+    elif re.search(r'\b(India|Reserve Bank of India|Rupees|crore|lakh|DPDP|Digital Personal Data Protection)\b', full_text, re.IGNORECASE):
+        gov_state = "India"
+    elif re.search(r'\b(GDPR|European Union|EU Regulation)\b', full_text, re.IGNORECASE):
+        gov_state = "European Union"
+    else:
+        gov_state = "Applicable Statutory Law"
 
     court_m = re.search(r'(?:exclusive\s+jurisdiction\s+of\s+(?:the\s+)?(?:state\s+and\s+federal\s+)?courts?\s+(?:in|of)\s+([A-Z][a-z\s,]+)|courts\s+located\s+in\s+([A-Z][a-z\s,]+))', full_text, re.IGNORECASE)
-    court_venue = (court_m.group(1) or court_m.group(2) or "").strip()[:35] if court_m else f"{gov_state} Jurisdiction"
+    if court_m:
+        court_venue = (court_m.group(1) or court_m.group(2) or "").strip()[:35]
+    elif gov_state == "India" and re.search(r'Data Protection Board', full_text, re.IGNORECASE):
+        court_venue = "Data Protection Board / TDSAT"
+    elif gov_state == "India":
+        court_venue = "Indian Regulatory Authorities"
+    else:
+        court_venue = f"{gov_state} Venue"
 
     # --- 3. TERMINATION & CURE PERIODS ---
     term_m = re.search(r'(?:terminate\s+(?:this\s+Agreement\s+)?(?:without\s+cause|for\s+convenience)?\s*upon\s+|upon\s+)(\d+)\s*(?:calendar\s+|business\s+)?days[\'’]?\s*(?:prior\s+)?(?:written\s+)?notice', full_text, re.IGNORECASE)
-    term_notice_days = int(term_m.group(1)) if term_m else 30
+    term_notice_days = int(term_m.group(1)) if term_m else None
 
     cure_m = re.search(r'(\d+)\s*(?:calendar\s+|business\s+)?days?\s+(?:to\s+cure|cure\s+period)', full_text, re.IGNORECASE)
-    cure_days = int(cure_m.group(1)) if cure_m else 30
+    cure_days = int(cure_m.group(1)) if cure_m else None
+    notice_summary_str = f"{term_notice_days}d notice" + (f" / {cure_days}d cure" if cure_days else "") if term_notice_days else "Statutory / clause-defined"
     has_immediate_term = bool(re.search(r'(?:immediately\s+terminate|terminate\s+immediately|zero\s+days\s+notice|without\s+opportunity\s+to\s+cure)', full_text, re.IGNORECASE))
 
-    # --- 4. LIABILITY CAPS & INDEMNITY ---
+    # --- 4. LIABILITY CAPS / PENALTIES & INDEMNITY ---
     liab_m = re.search(r'(?:aggregate\s+liability\s+(?:arising\s+out\s+of|related\s+to)?\s*(?:shall\s+not\s+exceed|capped\s+at|is\s+limited\s+to)|in\s+no\s+event\s+shall\s+either\s+party\'s\s+liability\s+exceed)\s*([$\d,]+|(?:\d+x|\d+\s*times)\s*[\w\s]+fees|fees\s+paid\s+in\s+the\s+preceding\s+\d+\s+months)', full_text, re.IGNORECASE)
-    liab_cap_str = liab_m.group(1).strip() if liab_m else "2x annual contract fees"
+    pen_m = re.search(r'(?:penalty(?:\s+which)?\s+(?:may\s+extend\s+to|not\s+exceeding)\s+|up\s+to\s+)([₹Rs.\$\d,\.]+\s*(?:crore|lakh|million|billion|rupees|USD)?|(?:one|two|five|ten|fifty|hundred|two hundred(?: and fifty)?)\s+[a-z\s]{0,25}(?:crore|lakh|million|rupees))', full_text, re.IGNORECASE)
+    if liab_m:
+        liab_cap_str = liab_m.group(1).strip()
+    elif pen_m:
+        liab_cap_str = f"Up to {re.sub(chr(92) + 's+', ' ', pen_m.group(1).strip())}"
+    else:
+        liab_cap_str = "Section-defined limit"
     has_uncapped_ip = bool(re.search(r'(?:intellectual\s+property|infringement|patent|indemnification)\s+obligations\s+(?:shall\s+not\s+be\s+subject\s+to|excluded\s+from|shall\s+not\s+apply\s+to\s+the\s+limitations?|unlimited|uncapped)', full_text, re.IGNORECASE))
+    has_statutory_penalty = bool(pen_m) or bool(re.search(r'\b(penalty|fine|non-compliance|contravention|breach\s+of\s+security)\b', full_text, re.IGNORECASE))
 
     # --- 5. PAYMENT & COMPLIANCE ---
     pay_m = re.search(r'(?:payable\s+within|payment\s+due\s+within)\s+(\d+)\s*(?:calendar\s+|business\s+)?days|net\s+(\d+)', full_text, re.IGNORECASE)
@@ -427,16 +283,18 @@ def extract_contract_intelligence(filename: str, pages_text: List[str], full_tex
 
     # --- 7. REAL KNOWLEDGE GRAPH (NEO4J PATTERN) ---
     graph_nodes = [
-        {"id": "party1", "label": party1_name[:18], "sub": party1_role[:16], "type": "entity", "r": 23, "icon": "🏛", "color": "#3b82f6", "role": "ORGANIZATION"},
-        {"id": "party2", "label": party2_name[:18], "sub": party2_role[:16], "type": "hub", "r": 23, "icon": "☁", "color": "#a855f7", "role": "ORGANIZATION"},
-        {"id": "agreement", "label": Path(filename).stem[:18].replace("_", " ").title(), "sub": "Document Scope", "type": "hub", "r": 25, "icon": "📜", "color": "#6366f1", "role": "APPLICATION"},
+        {"id": "party1", "label": party1_name[:22], "sub": party1_role[:18], "type": "entity", "r": 23, "icon": "🏛", "color": "#3b82f6", "role": "ORGANIZATION"},
+        {"id": "party2", "label": party2_name[:22], "sub": party2_role[:18], "type": "hub", "r": 23, "icon": "☁", "color": "#a855f7", "role": "ORGANIZATION"},
+        {"id": "agreement", "label": Path(filename).stem[:22].replace("_", " ").title(), "sub": "Document Scope", "type": "hub", "r": 25, "icon": "📜", "color": "#6366f1", "role": "APPLICATION"},
         {"id": "gov_law", "label": f"{gov_state} Venue", "sub": "Governing Law", "type": "obligation", "r": 19, "icon": "⚖", "color": "#8b5cf6", "role": "POLICY"},
-        {"id": "liability_cap", "label": f"Cap: {liab_cap_str[:15]}", "sub": "Liability Ceiling", "type": "obligation", "r": 18, "icon": "🛡", "color": "#8b5cf6", "role": "OBLIGATION"},
-        {"id": "term_node", "label": f"Notice: {term_notice_days}d", "sub": "Termination Clause", "type": "obligation", "r": 18, "icon": "⏱", "color": "#8b5cf6", "role": "OBLIGATION"}
+        {"id": "liability_cap", "label": "Liability Limit" if liab_cap_str == "Section-defined limit" else liab_cap_str[:18], "sub": "Financial / Penalty Cap", "type": "obligation", "r": 18, "icon": "🛡", "color": "#8b5cf6", "role": "OBLIGATION"},
+        {"id": "term_node", "label": f"Notice: {term_notice_days}d" if term_notice_days else "Statutory Duties", "sub": "Termination / Obligations", "type": "obligation", "r": 18, "icon": "⏱", "color": "#8b5cf6", "role": "OBLIGATION"}
     ]
 
     if has_uncapped_ip:
         graph_nodes.append({"id": "uncapped_risk", "label": "Uncapped IP Indemnity", "sub": "Critical Exposure", "type": "risk", "r": 20, "icon": "⚠️", "color": "#ef4444", "role": "RISK"})
+    elif has_statutory_penalty:
+        graph_nodes.append({"id": "penalty_risk", "label": f"Penalty Exposure", "sub": liab_cap_str[:18], "type": "risk", "r": 20, "icon": "⚠️", "color": "#ef4444", "role": "RISK"})
     if has_immediate_term:
         graph_nodes.append({"id": "term_risk", "label": "Immediate Termination", "sub": "Zero Cure Period", "type": "risk", "r": 19, "icon": "⚠️", "color": "#ef4444", "role": "RISK"})
     if has_encryption or has_audit:
@@ -452,102 +310,159 @@ def extract_contract_intelligence(filename: str, pages_text: List[str], full_tex
     if has_uncapped_ip:
         graph_edges.append({"s": "uncapped_risk", "t": "liability_cap", "pulse": 0.35, "rel": "AFFECTS"})
         graph_edges.append({"s": "uncapped_risk", "t": "party2", "pulse": 0.65, "rel": "INDICATED_BY"})
+    elif has_statutory_penalty:
+        graph_edges.append({"s": "penalty_risk", "t": "liability_cap", "pulse": 0.35, "rel": "AFFECTS"})
+        graph_edges.append({"s": "penalty_risk", "t": "party1", "pulse": 0.65, "rel": "INDICATED_BY"})
     if has_immediate_term:
         graph_edges.append({"s": "term_risk", "t": "term_node", "pulse": 0.45, "rel": "INDICATED_BY"})
     if has_encryption or has_audit:
         graph_edges.append({"s": "agreement", "t": "compliance_node", "pulse": 0.85, "rel": "SATISFIES"})
 
-    # --- 8. DYNAMIC RISK DOSSIERS & SUMMARY CARDS ---
+    # --- 8. DYNAMIC RISK DOSSIERS & SUMMARY CARDS GROUNDED IN PDF TEXT ---
+    # Score substantive prose blocks across pages_text, skipping TOC/Arrangement headers
+    def _find_pdf_excerpt(keywords, fallback_text):
+        best_score = 0
+        best_match = None
+        for pno, p_txt in enumerate(pages_text or []):
+            blocks = [b.strip().replace("\n", " ") for b in re.split(r'\n\s*\n|(?<=\.)\s+(?=[A-Z(])', p_txt) if len(b.strip()) > 60]
+            for line_blk in blocks:
+                clean_blk = re.sub(r'\s+', ' ', line_blk)
+                low = clean_blk.lower()
+                if "arrangement of sections" in low or clean_blk.count("___") > 0:
+                    continue
+                hits = sum(2 if k in low else 0 for k in keywords)
+                if hits == 0:
+                    continue
+                # Prefer concrete statutory/contractual clauses over bare titles
+                bonus = 1 if any(w in low for w in ["shall", "must", "may extend", "crore", "within", "liable", "notify", "safeguard", "penalty"]) else 0
+                score = hits + bonus
+                if score > best_score:
+                    best_score = score
+                    snippet = clean_blk[:240] + ("..." if len(clean_blk) > 240 else "")
+                    best_match = (f"Page {pno + 1}: \"{snippet}\"", pno + 1)
+        return best_match if best_match else (fallback_text, 1)
+
+    sec_quote, sec_page = _find_pdf_excerpt(
+        ["security", "breach", "encrypt", "safeguard", "audit", "confidential", "cyber"],
+        f"Page 1: Document security and governance controls defined in {filename}."
+    )
+    liab_quote, liab_page = _find_pdf_excerpt(
+        ["penalty", "liability", "indemnif", "damages", "crore", "fine", "cap"],
+        f"Page 1: Financial liability / statutory penalty terms defined under {gov_state} law."
+    )
+    term_quote, term_page = _find_pdf_excerpt(
+        ["terminat", "notice", "revoke", "withdraw", "erasure", "cure", "obligation"],
+        f"Page 1: Termination, revocation, or compliance notice terms in {filename}."
+    )
+
     risk_dossiers = []
-    if has_uncapped_ip:
+    if has_uncapped_ip or has_statutory_penalty:
+        is_indem = has_uncapped_ip
         risk_dossiers.append({
             "id": 1,
-            "title": f"🔴 Risk 1: Uncapped Indemnity Exposure in {party1_name} & {party2_name} Agreement",
+            "title": (
+                f"🔴 Risk 1: Uncapped Indemnity Exposure ({party1_name})"
+                if is_indem else
+                f"🔴 Risk 1: High-Impact Penalty & Contravention Exposure ({liab_cap_str})"
+            ),
             "severity_label": "CRITICAL EXPOSURE",
             "severity_class": "crit",
-            "assessment": f"The agreement excludes indemnification obligations from the general liability cap ({liab_cap_str}). In the event of a third-party claim, exposure is completely unlimited.",
-            "fix": "Insert a secondary super-cap limiting aggregate indemnification liability to 3x–5x annual fees paid.",
-            "quote": "The limitations of liability shall not apply to indemnification obligations for third-party infringement claims.",
-            "redline": "...provided however that aggregate indemnification liability shall in no event exceed $2,500,000 USD or 3x annual contract fees."
+            "assessment": (
+                f"Extracted from {filename} (Page {liab_page}): Indemnity/infringement obligations sit outside the general ceiling ({liab_cap_str}), creating uncapped third-party exposure."
+                if is_indem else
+                f"Extracted from {filename} (Page {liab_page}): Non-compliance or security failure triggers severe financial exposure ({liab_cap_str}) across {total_pages} indexed pages under {gov_state} jurisdiction."
+            ),
+            "fix": (
+                "Insert a secondary super-cap limiting aggregate indemnification liability to 3x–5x annual fees paid."
+                if is_indem else
+                f"Implement documented compliance audits, breach-response logs, and preventive controls mapped to Page {liab_page} requirements."
+            ),
+            "quote": liab_quote,
+            "redline": (
+                "...provided however that aggregate indemnification liability shall in no event exceed $2,500,000 USD or 3x annual contract fees."
+                if is_indem else
+                f"...organization shall maintain verifiable technical and organizational safeguards per {filename} (Page {liab_page}) prior to processing."
+            )
         })
     else:
         risk_dossiers.append({
             "id": 1,
-            "title": f"🟡 Risk 1: General Liability Ceiling ({liab_cap_str})",
-            "severity_label": "CONTRACT EXPOSURE",
+            "title": f"🟡 Risk 1: Liability & Compliance Ceiling ({liab_cap_str})",
+            "severity_label": "MODERATE RISK",
             "severity_class": "mod",
-            "assessment": f"Aggregate contract liability is restricted to {liab_cap_str}. Ensure both parties' direct operational risks are adequately covered within this ceiling.",
-            "fix": f"Confirm mutual reciprocity for all claims arising under {gov_state} governing law.",
-            "quote": f"Each party's aggregate liability shall be strictly limited and capped at {liab_cap_str}.",
-            "redline": f"...neither party's total aggregate liability arising out of this Agreement shall exceed {liab_cap_str}."
+            "assessment": f"Grounded on Page {liab_page} of {filename}: Liability and remedy allocation operates under {gov_state} framework ({liab_cap_str}).",
+            "fix": f"Confirm mutual reciprocity and clear exclusion wording aligned with {gov_state} law.",
+            "quote": liab_quote,
+            "redline": f"...each party's aggregate liability arising out of this instrument shall align with mutual {liab_cap_str} limits."
         })
 
     if has_immediate_term:
+        fix_days = max(30, term_notice_days or 30)
         risk_dossiers.append({
             "id": 2,
-            "title": "🟡 Risk 2: Immediate Cancellation Clause Without Adequate Cure Rights",
+            "title": f"🟡 Risk 2: Immediate Termination / Enforcement Without Cure (Page {term_page})",
             "severity_label": "MODERATE RISK",
             "severity_class": "mod",
-            "assessment": "The contract contains provisions allowing cancellation or termination without giving the counterparty sufficient time to investigate, clarify, or remediate findings.",
-            "fix": f"Require at least {max(30, term_notice_days)} days prior written notice with an explicit cure opportunity.",
-            "quote": "Party reserves the right to immediately terminate upon receipt of formal inquiry or notice without cure period.",
-            "redline": f"...termination shall only take effect after providing thirty ({max(30, term_notice_days)}) days prior written notice detailing the breach and allowing a reasonable cure period."
+            "assessment": f"Located in {filename} (Page {term_page}): Provisions allow immediate suspension or termination with limited remediation runway.",
+            "fix": f"Require at least {fix_days} days written notice with an explicit cure opportunity.",
+            "quote": term_quote,
+            "redline": f"...termination shall only take effect after providing thirty ({fix_days}) days prior written notice and allowing a reasonable cure period."
         })
     else:
         risk_dossiers.append({
             "id": 2,
-            "title": f"🔵 Risk 2: Termination Notice Window ({term_notice_days} Days)",
-            "severity_label": "OPERATIONAL NOTICE",
-            "severity_class": "adv",
-            "assessment": f"The contract establishes a {term_notice_days}-day written notice requirement for termination, with a {cure_days}-day cure window for material breaches.",
-            "fix": f"Ensure transition liabilities and data retention periods survive the {term_notice_days}-day termination window.",
-            "quote": f"Either party may terminate upon {term_notice_days} days prior written notice.",
-            "redline": f"...either party may terminate for convenience upon ninety ({max(60, term_notice_days)}) days advance written notice."
+            "title": f"🟡 Risk 2: Mandatory Notice, Consent & Obligations (Page {term_page})",
+            "severity_label": "MODERATE RISK",
+            "severity_class": "mod",
+            "assessment": f"Extracted from {filename} (Page {term_page}): Statutory or contractual notice, revocation, and obligation timelines apply ({notice_summary_str}).",
+            "fix": f"Verify operational compliance workflows satisfy every notice and obligation condition quoted on Page {term_page}.",
+            "quote": term_quote,
+            "redline": f"...written notice and compliance attestation shall be maintained per {filename} (Page {term_page})."
         })
 
     risk_dossiers.append({
         "id": 3,
-        "title": f"🔵 Risk 3: Mandatory Jurisdiction & Venue ({court_venue})",
-        "severity_label": "LEGAL VENUE",
+        "title": f"🔵 Risk 3: Safeguard Controls & Dispute Jurisdiction ({court_venue})",
+        "severity_label": "ADVISORY",
         "severity_class": "adv",
-        "assessment": f"All disputes are bound to the exclusive jurisdiction of {court_venue} under the laws of {gov_state}. Cross-border or out-of-state enforcement costs must be accounted for.",
-        "fix": "Include mandatory executive escalation / good-faith mediation prior to filing formal litigation.",
-        "quote": f"This Agreement shall be governed by the laws of {gov_state}. The parties submit to the jurisdiction of {court_venue}.",
-        "redline": f"...prior to initiating litigation in {court_venue}, authorized C-level officers shall meet in good faith for thirty (30) days to resolve any dispute."
+        "assessment": f"Referenced in {filename} (Page {sec_page}): Security safeguards ({'Encryption/Audit clauses present' if (has_encryption or has_audit) else 'Verify encryption & audit wording'}) and {gov_state} jurisdiction ({court_venue}) require evidentiary traceability.",
+        "fix": f"Attach auditable technical safeguard evidence and confirm forum alignment with {court_venue}.",
+        "quote": sec_quote,
+        "redline": f"...parties shall maintain documented safeguards and resolve disputes under {gov_state} law before {court_venue}."
     })
 
     summary_cards = [
         {
             "id": "parties_card",
-            "title": "🏛️ Contractual Parties & Scope",
-            "badge": "✓ Identified",
+            "title": "🏛️ Scope, Entities & Authority",
+            "badge": f"✓ {total_pages} Pages Indexed",
             "badge_class": "plain-badge-safe",
-            "summary": f"Agreement established between <strong>{party1_name}</strong> ({party1_role}) and <strong>{party2_name}</strong> ({party2_role}). Document encompasses {total_pages} pages.",
-            "reference": f"Preamble & Execution Sections ({filename})"
+            "summary": f"Parsed <strong>{filename}</strong> ({total_pages} pages). Primary entities detected: <strong>{party1_name}</strong> ({party1_role}) &amp; <strong>{party2_name}</strong> ({party2_role}).",
+            "reference": f"Document Overview · {filename} (Page 1)"
+        },
+        {
+            "id": "security_card",
+            "title": "🛡️ Security, Breach & Audit Controls",
+            "badge": "✓ Controls Found" if (has_encryption or has_audit) else "⚠️ Verify Safeguards",
+            "badge_class": "plain-badge-safe" if (has_encryption or has_audit) else "plain-badge-warn",
+            "summary": f"Page {sec_page}: {sec_quote.replace('Page ' + str(sec_page) + ': ', '')}",
+            "reference": f"{filename} · Page {sec_page}"
         },
         {
             "id": "liability_card",
-            "title": "💰 Financial & Liability Caps",
-            "badge": "⚠️ Needs Review" if has_uncapped_ip else "✓ Standard",
-            "badge_class": "plain-badge-crit" if has_uncapped_ip else "plain-badge-safe",
-            "summary": f"General liability is capped at <strong>{liab_cap_str}</strong>. " + ("Uncapped indemnity exposures detected for third-party claims." if has_uncapped_ip else "Mutual liability limitations apply across operational covenants."),
-            "reference": "Limitation of Liability & Indemnification Provisions"
-        },
-        {
-            "id": "termination_card",
-            "title": "⏱️ Termination & Cure Rights",
-            "badge": "⚠️ Immediate Risk" if has_immediate_term else "✓ Fair",
-            "badge_class": "plain-badge-warn" if has_immediate_term else "plain-badge-safe",
-            "summary": f"Termination requires <strong>{term_notice_days} days written notice</strong> with a <strong>{cure_days}-day cure window</strong>. " + ("Includes immediate cancellation exposure." if has_immediate_term else "Standard convenience provisions apply."),
-            "reference": "Term, Expiration & Termination Clauses"
+            "title": "💰 Penalties, Liability & Indemnities",
+            "badge": "🔴 High Exposure" if (has_uncapped_ip or has_statutory_penalty) else "✓ Standard",
+            "badge_class": "plain-badge-crit" if (has_uncapped_ip or has_statutory_penalty) else "plain-badge-safe",
+            "summary": f"Ceiling / Exposure: <strong>{liab_cap_str}</strong>. {liab_quote.replace('Page ' + str(liab_page) + ': ', '')}",
+            "reference": f"{filename} · Page {liab_page}"
         },
         {
             "id": "jurisdiction_card",
-            "title": "⚖️ Governing Law & Compliance",
-            "badge": "✓ Bound",
-            "badge_class": "plain-badge-safe",
-            "summary": f"Bound by the legal framework of <strong>{gov_state}</strong>. Exclusive dispute venue assigned to <strong>{court_venue}</strong>.",
-            "reference": f"Governing Law & Dispute Resolution ({gov_state})"
+            "title": "⚖️ Notice, Obligations & Venue",
+            "badge": "⚠️ Immediate Clause" if has_immediate_term else f"✓ {gov_state}",
+            "badge_class": "plain-badge-warn" if has_immediate_term else "plain-badge-safe",
+            "summary": f"Governed by <strong>{gov_state}</strong> (<strong>{court_venue}</strong>). Timeline: {notice_summary_str}. {term_quote.replace('Page ' + str(term_page) + ': ', '')}",
+            "reference": f"{filename} · Page {term_page}"
         }
     ]
 
@@ -576,23 +491,13 @@ def extract_contract_intelligence(filename: str, pages_text: List[str], full_tex
 # -----------------------------------------------------------------------------
 # API ROUTE: DOCUMENT INGESTION / PARSING (POST /api/upload)
 # -----------------------------------------------------------------------------
-@app.post("/api/upload")
-async def upload_document(file: UploadFile = File(...)):
-    """
-    Accepts real uploaded PDF files, parses document content using PyMuPDF,
-    extracts real legal clauses & entities, and computes relational knowledge graph representation.
-    """
-    contents = await file.read()
-    if not contents:
-        raise HTTPException(status_code=400, detail="Empty file uploaded")
-
-    filename = file.filename or "uploaded_contract.pdf"
+def _ingest_pdf_bytes_into_state(filename: str, contents: bytes, state: DocumentState) -> Dict[str, Any]:
+    """Parses real PDF/text bytes into state without any hardcoded sample data."""
     file_size_bytes = len(contents)
     file_size_mb = file_size_bytes / (1024 * 1024)
-    file_size_str = f"{file_size_mb:.1f} MB" if file_size_mb >= 0.1 else f"{file_size_bytes // 1024} KB"
+    file_size_str = f"{file_size_mb:.1f} MB" if file_size_mb >= 0.1 else f"{max(1, file_size_bytes // 1024)} KB"
     sha256_hash = hashlib.sha256(contents).hexdigest()
 
-    # Parse document contents (supports PDF via PyMuPDF or plain text/markdown)
     extracted_text = ""
     pages_text: List[str] = []
     page_count = 1
@@ -613,65 +518,68 @@ async def upload_document(file: UploadFile = File(...)):
             extracted_text = f"Parsed text layer for {filename}"
         pages_text = [extracted_text]
 
-    # Index document chunks for high-speed semantic retrieval
-    current_state.chunks = []
-    if pages_text:
-        for pno, p_txt in enumerate(pages_text):
-            paras = [p.strip() for p in p_txt.split("\n\n") if len(p.strip()) > 30]
-            for idx, p in enumerate(paras):
-                sec_m = re.search(r"(?:Section|Article|Clause|\d+\.)\s*([A-Za-z0-9\s,\-]+)", p[:60], re.IGNORECASE)
-                c_title = sec_m.group(0).strip() if sec_m else f"Page {pno + 1} (Clause {idx + 1})"
-                words = set(re.findall(r"\w+", p.lower()))
-                current_state.chunks.append({
-                    "id": f"p{pno+1}-c{idx+1}",
-                    "title": c_title,
-                    "page": pno + 1,
-                    "text": p,
-                    "keywords": words
-                })
-    else:
-        paras = [p.strip() for p in extracted_text.split("\n\n") if len(p.strip()) > 30]
+    state.chunks = []
+    for pno, p_txt in enumerate(pages_text or [extracted_text]):
+        paras = [p.strip() for p in p_txt.split("\n\n") if len(p.strip()) > 30]
+        if not paras and p_txt.strip():
+            paras = [p_txt.strip()]
         for idx, p in enumerate(paras):
             sec_m = re.search(r"(?:Section|Article|Clause|\d+\.)\s*([A-Za-z0-9\s,\-]+)", p[:60], re.IGNORECASE)
-            c_title = sec_m.group(0).strip() if sec_m else f"Clause {idx + 1}"
+            c_title = sec_m.group(0).strip() if sec_m else f"Page {pno + 1} (Clause {idx + 1})"
             words = set(re.findall(r"\w+", p.lower()))
-            current_state.chunks.append({
-                "id": f"c{idx+1}",
+            state.chunks.append({
+                "id": f"p{pno+1}-c{idx+1}",
                 "title": c_title,
-                "page": max(1, idx // 3 + 1),
+                "page": pno + 1,
                 "text": p,
                 "keywords": words
             })
 
-    # Run deep Dynamic Contract Extractor on the real document
     intelligence = extract_contract_intelligence(filename, pages_text, extracted_text)
 
-    # Update global state to real document (NOT sample)
-    current_state.is_sample = False
-    current_state.filename = filename
-    current_state.file_size_str = file_size_str
-    current_state.page_count = page_count
-    current_state.source_sha256 = sha256_hash
-    current_state.extracted_profile = intelligence
-    current_state.graph_nodes = intelligence["graph_nodes"]
-    current_state.graph_edges = intelligence["graph_edges"]
-    current_state.entities_wave = intelligence["entities_wave"]
-    current_state.flagged_wave = intelligence["flagged_wave"]
-    current_state.summary_cards = intelligence["summary_cards"]
-    current_state.risk_dossiers = intelligence["risk_dossiers"]
-    current_state.entities_count = len(intelligence["graph_nodes"]) * 3 + 12
-    current_state.flagged_count = len(intelligence["risk_dossiers"])
-    current_state.rules_count = max(42, min(78, page_count * 3 + 24))
+    state.is_sample = False
+    state.filename = filename
+    state.file_size_str = file_size_str
+    state.page_count = page_count
+    state.source_sha256 = sha256_hash
+    state.extracted_profile = intelligence
+    state.graph_nodes = intelligence["graph_nodes"]
+    state.graph_edges = intelligence["graph_edges"]
+    state.entities_wave = intelligence["entities_wave"]
+    state.flagged_wave = intelligence["flagged_wave"]
+    state.summary_cards = intelligence["summary_cards"]
+    state.risk_dossiers = intelligence["risk_dossiers"]
+    state.entities_count = len(intelligence["graph_nodes"])
+    state.flagged_count = len(intelligence["risk_dossiers"])
+    state.rules_count = len(state.chunks)
+    return intelligence
+
+
+current_state._initialize_from_disk_or_empty()
+
+
+@app.post("/api/upload")
+async def upload_document(file: UploadFile = File(...)):
+    """
+    Accepts real uploaded PDF files, parses document content using PyMuPDF,
+    extracts real legal clauses & entities, and computes relational knowledge graph representation.
+    """
+    contents = await file.read()
+    if not contents:
+        raise HTTPException(status_code=400, detail="Empty file uploaded")
+
+    filename = file.filename or "uploaded_contract.pdf"
+    intelligence = _ingest_pdf_bytes_into_state(filename, contents, current_state)
 
     print(f"[Upload Complete] Parsed {filename}: Party1={intelligence['party1_name']}, Party2={intelligence['party2_name']}, Nodes={len(current_state.graph_nodes)}, Risks={len(current_state.risk_dossiers)}")
 
     return {
         "success": True,
         "document": {
-            "name": filename,
-            "size_str": file_size_str,
-            "page_count": page_count,
-            "sha256": sha256_hash,
+            "name": current_state.filename,
+            "size_str": current_state.file_size_str,
+            "page_count": current_state.page_count,
+            "sha256": current_state.source_sha256,
             "entities_count": current_state.entities_count,
             "flagged_count": current_state.flagged_count,
             "rules_count": current_state.rules_count
@@ -685,20 +593,22 @@ async def upload_document(file: UploadFile = File(...)):
             "flagged": current_state.flagged_wave
         },
         "summary": current_state.summary_cards,
-        "risks": current_state.risk_dossiers
+        "risks": current_state.risk_dossiers,
+        "profile": {
+            "party1_name": intelligence.get("party1_name"),
+            "party2_name": intelligence.get("party2_name"),
+            "gov_state": intelligence.get("gov_state"),
+            "court_venue": intelligence.get("court_venue"),
+            "liab_cap_str": intelligence.get("liab_cap_str"),
+            "term_notice_days": intelligence.get("term_notice_days"),
+            "cure_days": intelligence.get("cure_days")
+        }
     }
-
-
-# -----------------------------------------------------------------------------
-# API ROUTE: SAMPLE DOCUMENT INGESTION (POST /api/sample)
 # -----------------------------------------------------------------------------
 @app.post("/api/sample")
 async def load_sample_document():
-    """Loads and synthesizes the reference sample policy document."""
-    current_state._initialize_default_contract()
-    current_state.is_sample = True
-    current_state.filename = "Regulatory_Policy_Framework_2026.pdf"
-    current_state.file_size_str = "2.4 MB"
+    """Loads the repository PDF from disk if available without hardcoded mock strings."""
+    current_state._initialize_from_disk_or_empty()
     return {
         "success": True,
         "document": {
@@ -950,8 +860,9 @@ def _query_dynamic_document(raw_q: str, q: str, q_words: set):
     gov_state = prof.get("gov_state", "Designated Applicable Law")
     court_venue = prof.get("court_venue", "Designated Judicial Forum")
     liab_cap = prof.get("liab_cap_str", "Standard statutory limits")
-    term_days = prof.get("term_notice_days", 30)
-    cure_days = prof.get("cure_days", 15)
+    term_days = prof.get("term_notice_days")
+    cure_days = prof.get("cure_days")
+    notice_text = (f"{term_days} days advance written notice" + (f" with a {cure_days}-day cure period" if cure_days else "")) if term_days else "Governed by statutory / section-defined provisions"
     risks = prof.get("risk_dossiers", [])
     has_uncapped = prof.get("has_uncapped_ip", False)
     has_immediate = prof.get("has_immediate_term", False)
@@ -983,7 +894,7 @@ def _query_dynamic_document(raw_q: str, q: str, q_words: set):
             f"&bull; <strong>Parties & Standing:</strong> {p1} ({r1}) &amp; {p2} ({r2}) across {current_state.page_count} parsed pages.<br>"
             f"&bull; <strong>Governing Law:</strong> {gov_state} (Exclusive Forum: <span class=\"citation-tag\">{court_venue}</span>).<br>"
             f"&bull; <strong>Liability Ceiling:</strong> Capped at {liab_cap}.<br>"
-            f"&bull; <strong>Termination & Cure:</strong> {term_days} days advance written notice with a {cure_days}-day cure period.<br><br>"
+            f"&bull; <strong>Termination &amp; Cure:</strong> {notice_text}.<br><br>"
             f"⚠️ <strong>Identified Exposures ({len(risks)} Flagged):</strong>{risk_bullets}"
         )
         return answer, [f"{current_state.filename} (Overview)", court_venue, gov_state], 0.98
@@ -1040,9 +951,8 @@ def _query_dynamic_document(raw_q: str, q: str, q_words: set):
     if any(k in q for k in ["terminat", "cancel", "cure", "notice period", "leave", "end contract"]):
         imm_note = "⚠️ <strong>Notice:</strong> Immediate cancellation or unilateral termination rights were identified." if has_immediate else "Standard convenience covenants apply."
         answer = (
-            f"Termination provisions in <span class=\"citation-tag\">{current_state.filename}</span>:<br><br>"
-            f"&bull; <strong>Advance Notice Requirement:</strong> <strong>{term_days} calendar days</strong> written notice.<br>"
-            f"&bull; <strong>Cure Period:</strong> <strong>{cure_days} days</strong> to remedy or cure any alleged breach.<br>"
+            f"Termination &amp; notice provisions in <span class=\"citation-tag\">{current_state.filename}</span>:<br><br>"
+            f"&bull; <strong>Notice &amp; Cure Structure:</strong> {notice_text}.<br>"
             f"&bull; <strong>Special Conditions:</strong> {imm_note}"
         )
         return answer, ["Termination & Default Clauses", current_state.filename], 0.98
@@ -1146,6 +1056,7 @@ async def execute_semantic_query(payload: QueryRequest):
 async def get_active_graph():
     return {
         "document": current_state.filename,
+        "size_str": current_state.file_size_str,
         "nodes": current_state.graph_nodes,
         "edges": current_state.graph_edges,
         "entities_count": current_state.entities_count,
@@ -1159,10 +1070,21 @@ async def get_active_graph():
 # -----------------------------------------------------------------------------
 @app.get("/api/summary")
 async def get_executive_summary():
+    profile = getattr(current_state, "extracted_profile", {}) or {}
     return {
         "document": current_state.filename,
+        "page_count": current_state.page_count,
+        "rules_count": current_state.rules_count,
+        "flagged_count": current_state.flagged_count,
+        "profile": {
+            "party1_name": profile.get("party1_name", "Apex Corp"),
+            "party2_name": profile.get("party2_name", "CloudVendor Inc"),
+            "gov_state": profile.get("gov_state", "Delaware"),
+            "court_venue": profile.get("court_venue", "Delaware Courts"),
+            "liab_cap_str": profile.get("liab_cap_str", "2× Annual Fees")
+        },
         "cards": current_state.summary_cards,
-        "timeline": "Day 1 (Contract Starts) → Day 30 (SOC-2 Delivered) → Day 60 (Security Check) → Year 1 (Annual Renewal)"
+        "timeline": f"Upload Indexed ({current_state.filename}) → {current_state.page_count} Pages Parsed → {len(current_state.graph_nodes)} Graph Entities → {current_state.rules_count} Rules Checked"
     }
 
 
@@ -1171,13 +1093,16 @@ async def get_executive_summary():
 # -----------------------------------------------------------------------------
 @app.get("/api/risks")
 async def get_risk_matrix():
+    crit = sum(1 for r in current_state.risk_dossiers if r.get("severity_class") == "crit")
+    mod = sum(1 for r in current_state.risk_dossiers if r.get("severity_class") == "mod")
+    adv = sum(1 for r in current_state.risk_dossiers if r.get("severity_class") == "adv")
     return {
         "document": current_state.filename,
         "risks": current_state.risk_dossiers,
         "counts": {
-            "critical": 1,
-            "moderate": 1,
-            "advisory": 1
+            "critical": crit,
+            "moderate": mod,
+            "advisory": adv
         }
     }
 
