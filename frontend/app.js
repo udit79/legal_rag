@@ -1491,6 +1491,64 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function formatCleanRichHtml(rawText, escapeFirst = false) {
+  if (!rawText) return '';
+  let text = String(rawText).replace(/\r\n/g, '\n');
+  if (escapeFirst) {
+    text = escapeHtml(text);
+  }
+  const hasHtmlBlocks = /<(div|ul|ol|p|br|table|blockquote)\b/i.test(text);
+  // Remove horizontal rule dividers and repeated underscores/dashes/stars
+  text = text
+    .replace(/^\s*[-*_]{3,}\s*$/gm, '')
+    .replace(/[_\-*]{3,}/g, ' ')
+    .replace(/\*\*([^*<\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/__([^_<\n]+)__/g, '<strong>$1</strong>')
+    .replace(/(^|[\s(])\*([^*\s<][^*<\n]*?)\*(?=[\s.,;:)!?]|$)/g, '$1<em>$2</em>')
+    .replace(/\*/g, '');
+
+  if (hasHtmlBlocks) {
+    return text.replace(/^\s*[-]\s+/gm, '• ').trim();
+  }
+
+  const lines = text.split('\n');
+  const out = [];
+  let inList = false;
+  const closeList = () => {
+    if (inList) {
+      out.push('</ul>');
+      inList = false;
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      closeList();
+      continue;
+    }
+    const headingMatch = line.match(/^#{1,4}\s+(.+)$/);
+    if (headingMatch) {
+      closeList();
+      out.push(`<div class="rich-heading">${headingMatch[1]}</div>`);
+      continue;
+    }
+    const bulletMatch = line.match(/^(?:[-•]|&bull;)\s+(.+)$/);
+    if (bulletMatch) {
+      if (!inList) {
+        out.push('<ul class="rich-list">');
+        inList = true;
+      }
+      out.push(`<li>${bulletMatch[1]}</li>`);
+      continue;
+    }
+    closeList();
+    out.push(`<div>${line}</div>`);
+  }
+  closeList();
+  return out.join('');
+}
+
 function resetChatThreadForDocument(docName, pageCount) {
   App.chatHistory = [];
   App.chatConversationId = null;
@@ -1631,7 +1689,7 @@ function appendDemoChatAnswer(data) {
   row.innerHTML = `
     <div class="ai-avatar-square-sm">AI</div>
     <div class="chat-ai-bubble retrieval-response">
-      <div class="chat-ai-body">${data.answer || ''}</div>
+      <div class="chat-ai-body">${formatCleanRichHtml(data.answer || '', false)}</div>
       ${pills ? `<div class="chat-citations-wrap">${pills}</div>` : ''}
       <div class="chat-meta-bar">
         <span>Grounded in <strong>${escapeHtml(data.document || App.stagedDocName)}</strong></span>
@@ -1747,7 +1805,7 @@ function appendChatAnswer(answer, citations) {
   bubble.className = 'chat-ai-bubble retrieval-response';
   const response = document.createElement('div');
   response.className = 'chat-msg-body';
-  response.textContent = answer || '';
+  response.innerHTML = formatCleanRichHtml(answer || '', true);
   bubble.appendChild(response);
   for (const citation of citations) {
     const item = document.createElement('article');
@@ -1941,8 +1999,8 @@ function renderSummaryAndRisksFromPayload(data) {
           <div style="font-size: 14px; font-weight: 700; color: var(--text-main);">${escapeHtml(card.title || 'Summary Clause')}</div>
           <span class="${badgeClass}">${escapeHtml(card.badge || '✓ Reviewed')}</span>
         </div>
-        <p style="font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);">${card.summary || ''}</p>
-        <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">Referenced: ${escapeHtml(card.reference || docName)}</div>
+        <div style="font-size: 12.5px; line-height: 1.6; color: var(--text-secondary); margin-top: 6px;">${formatCleanRichHtml(card.summary || '', false)}</div>
+        <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); margin-top: 8px;">Referenced: ${escapeHtml(card.reference || docName)}</div>
       `;
       grid.appendChild(div);
     }
@@ -2637,6 +2695,208 @@ function resetPhysicsDefaults() {
   localStorage.removeItem('reg_phys_distance');
   localStorage.removeItem('reg_phys_collision');
   if (App.currentView === 'dashboard') initGraph();
+}
+
+// ------------------------------------------------------------------
+// 10. INTERACTIVE FASTAPI-STYLE API DOCS MODAL
+// ------------------------------------------------------------------
+const DocsState = {
+  target: 'local', // 'local' (:3000) | 'live' (:8000)
+  filter: '',
+  specs: { local: null, live: null }
+};
+
+const FALLBACK_LIVE_OPENAPI = {
+  openapi: '3.1.0',
+  info: { title: 'RegGraph AI — Graph-RAG Backend (:8000)', version: '1.0.0' },
+  tags: [
+    { name: 'Health', description: 'API liveness and Neo4j readiness checks.' },
+    { name: 'Ingestion', description: 'PDF ingestion, CPCR revision, and Neo4j graph import.' },
+    { name: 'Knowledge Graph', description: 'Persisted Neo4j graph retrieval and hybrid search.' },
+    { name: 'Document Chat', description: 'Multi-turn grounded Q&A conversations and citations.' }
+  ],
+  paths: {
+    '/health': { get: { tags: ['Health'], summary: 'Check API liveness', description: 'Reports whether the FastAPI process is running.' } },
+    '/health/ready': { get: { tags: ['Health'], summary: 'Check Neo4j readiness', description: 'Verifies live Neo4j database connectivity.' } },
+    '/ingestion': { post: { tags: ['Ingestion'], summary: 'Ingest PDF document', description: 'Multipart PDF upload -> screening -> CPCR chunking.' } },
+    '/graph': { get: { tags: ['Knowledge Graph'], summary: 'Fetch Neo4j graph slice', description: 'Returns nodes, edges, and linked visual assets.' } },
+    '/graph/search': { post: { tags: ['Knowledge Graph'], summary: 'Hybrid graph retrieval search', description: 'Runs full-text + vector RRF retrieval across Neo4j.' } },
+    '/chat/documents': { get: { tags: ['Document Chat'], summary: 'List ingested chat documents', description: 'Lists documents available for scoped Q&A.' } },
+    '/chat/conversations': { get: { tags: ['Document Chat'], summary: 'List chat conversations', description: 'Lists persisted multi-turn chat sessions.' } },
+    '/chat': { post: { tags: ['Document Chat'], summary: 'Ask grounded document question', description: 'Runs Retrieval-Augmented Generation with page citations.' } }
+  }
+};
+
+function defaultRequestBodyForOp(path, method) {
+  if (method !== 'post' && method !== 'patch') return '';
+  if (path === '/api/query') return JSON.stringify({ question: 'Summarize the key obligations and penalties.' }, null, 2);
+  if (path === '/api/neo4j/cypher') return JSON.stringify({ query: 'MATCH (n)-[r]->(m) RETURN n, r, m LIMIT 10' }, null, 2);
+  if (path === '/graph/search') return JSON.stringify({ query: 'security safeguards and penalties', top_k: 5 }, null, 2);
+  if (path === '/chat') return JSON.stringify({ message: 'Summarize the selected documents and cite key pages.', doc_ids: [] }, null, 2);
+  if (path === '/chat/conversations') return JSON.stringify({ title: 'API Explorer Session' }, null, 2);
+  return '{}';
+}
+
+function openApiDocsModal() {
+  const modal = document.getElementById('apiDocsModal');
+  if (!modal) return;
+  modal.style.display = 'flex';
+  const target = (App.apiMode === 'live') ? 'live' : 'local';
+  switchDocsTarget(target);
+}
+
+function closeApiDocsModal() {
+  const modal = document.getElementById('apiDocsModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function openNativeFastApiDocs() {
+  const targetUrl = DocsState.target === 'live' ? apiUrl('/docs') : demoUrl('/docs');
+  window.open(targetUrl, '_blank', 'noopener,noreferrer');
+}
+
+async function switchDocsTarget(target) {
+  DocsState.target = target;
+  const localBtn = document.getElementById('docsTargetLocalBtn');
+  const liveBtn = document.getElementById('docsTargetLiveBtn');
+  if (localBtn) localBtn.classList.toggle('active', target === 'local');
+  if (liveBtn) liveBtn.classList.toggle('active', target === 'live');
+
+  const serverLabel = document.getElementById('docsActiveServerText');
+  const base = target === 'live' ? apiBaseUrl() : demoUrl('');
+  if (serverLabel) serverLabel.textContent = `Active Server: ${base} · OpenAPI Interactive Explorer`;
+
+  const body = document.getElementById('apiDocsBody');
+  if (body) body.innerHTML = `<div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px;">Loading OpenAPI schema from ${escapeHtml(base)}/openapi.json…</div>`;
+
+  try {
+    const specUrl = target === 'live' ? apiUrl('/openapi.json') : demoUrl('/openapi.json');
+    const headers = target === 'live' ? apiHeaders() : demoHeaders();
+    const res = await fetch(specUrl, { headers });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    DocsState.specs[target] = await res.json();
+  } catch (err) {
+    DocsState.specs[target] = target === 'live' ? FALLBACK_LIVE_OPENAPI : { tags: [], paths: {} };
+    if (serverLabel && target === 'live') {
+      serverLabel.textContent = `${base} offline — showing Graph-RAG OpenAPI reference schema`;
+    }
+  }
+  renderApiDocs();
+}
+
+function filterApiDocs(val) {
+  DocsState.filter = (val || '').trim().toLowerCase();
+  renderApiDocs();
+}
+
+function renderApiDocs() {
+  const body = document.getElementById('apiDocsBody');
+  if (!body) return;
+  const spec = DocsState.specs[DocsState.target];
+  if (!spec || !spec.paths || !Object.keys(spec.paths).length) {
+    body.innerHTML = `<div style="padding: 24px; text-align: center; color: var(--text-muted); font-size: 13px;">No OpenAPI routes available on this server.</div>`;
+    return;
+  }
+
+  const tagDescriptions = {};
+  (spec.tags || []).forEach(t => { if (t?.name) tagDescriptions[t.name] = t.description || ''; });
+
+  const grouped = new Map();
+  for (const [path, methods] of Object.entries(spec.paths)) {
+    for (const [methodRaw, op] of Object.entries(methods || {})) {
+      const method = methodRaw.toLowerCase();
+      if (!['get', 'post', 'put', 'patch', 'delete'].includes(method)) continue;
+      const summary = op.summary || op.operationId || '';
+      const tag = (op.tags && op.tags[0]) || 'General';
+      const haystack = `${method} ${path} ${tag} ${summary} ${op.description || ''}`.toLowerCase();
+      if (DocsState.filter && !haystack.includes(DocsState.filter)) continue;
+      if (!grouped.has(tag)) grouped.set(tag, []);
+      grouped.get(tag).push({ path, method, op, summary });
+    }
+  }
+
+  body.replaceChildren();
+  if (!grouped.size) {
+    body.innerHTML = `<div style="padding: 24px; text-align: center; color: var(--text-muted); font-size: 13px;">No endpoints match "${escapeHtml(DocsState.filter)}".</div>`;
+    return;
+  }
+
+  let opCounter = 0;
+  for (const [tag, ops] of grouped.entries()) {
+    const section = document.createElement('section');
+    const hdr = document.createElement('div');
+    hdr.className = 'docs-tag-header';
+    hdr.innerHTML = `
+      <span class="docs-tag-title">${escapeHtml(tag)}</span>
+      <span class="docs-tag-desc">${escapeHtml(tagDescriptions[tag] || `${ops.length} endpoint${ops.length > 1 ? 's' : ''}`)}</span>
+    `;
+    section.appendChild(hdr);
+
+    for (const { path, method, op, summary } of ops) {
+      const idx = ++opCounter;
+      const card = document.createElement('div');
+      card.className = `docs-op-card ${method}`;
+      const isMultipart = path.includes('upload') || path.includes('ingestion');
+      const defaultPayload = defaultRequestBodyForOp(path, method);
+      const hasBody = (method === 'post' || method === 'patch') && !isMultipart;
+
+      card.innerHTML = `
+        <div class="docs-op-summary" onclick="this.parentElement.classList.toggle('open')">
+          <span class="docs-method-badge ${method}">${escapeHtml(method)}</span>
+          <span class="docs-op-path">${escapeHtml(path)}</span>
+          <span class="docs-op-desc">${escapeHtml(summary)}</span>
+        </div>
+        <div class="docs-op-details">
+          ${op.description ? `<div style="font-size: 12px; color: var(--text-secondary); line-height: 1.55;">${escapeHtml(op.description)}</div>` : ''}
+          ${isMultipart ? `<div style="font-size: 11.5px; color: var(--text-muted);">Accepts <code>multipart/form-data</code> PDF file upload via the Upload Dropzone.</div>` : ''}
+          ${hasBody ? `
+            <div>
+              <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;">Request Body (application/json)</div>
+              <textarea id="docsBody_${idx}" class="docs-payload-area">${escapeHtml(defaultPayload)}</textarea>
+            </div>
+          ` : ''}
+          <div style="display: flex; align-items: center; gap: 10px;">
+            ${!isMultipart ? `<button type="button" onclick="executeDocsEndpoint('${escapeHtml(method)}', '${escapeHtml(path)}', ${idx}, ${hasBody})" class="glass-pill-btn btn-new-analysis" style="padding: 5px 14px; font-size: 11.5px;">▶ Execute</button>` : ''}
+            <span id="docsStatus_${idx}" style="font-size: 11.5px; font-family: var(--font-mono); color: var(--text-muted);"></span>
+          </div>
+          <pre id="docsResp_${idx}" class="docs-response-pre" style="display: none;"></pre>
+        </div>
+      `;
+      section.appendChild(card);
+    }
+    body.appendChild(section);
+  }
+}
+
+async function executeDocsEndpoint(method, path, idx, hasBody) {
+  const statusEl = document.getElementById(`docsStatus_${idx}`);
+  const respEl = document.getElementById(`docsResp_${idx}`);
+  if (statusEl) statusEl.textContent = 'Running…';
+  if (respEl) {
+    respEl.style.display = 'block';
+    respEl.textContent = 'Sending request…';
+  }
+  const url = DocsState.target === 'live' ? apiUrl(path) : demoUrl(path);
+  const headers = DocsState.target === 'live' ? { ...apiHeaders() } : { ...demoHeaders() };
+  const opts = { method: method.toUpperCase(), headers };
+  if (hasBody) {
+    const area = document.getElementById(`docsBody_${idx}`);
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = area ? area.value : '{}';
+  }
+  const t0 = performance.now();
+  try {
+    const res = await fetch(url, opts);
+    const ms = Math.round(performance.now() - t0);
+    const txt = await res.text();
+    let formatted = txt;
+    try { formatted = JSON.stringify(JSON.parse(txt), null, 2); } catch (_) {}
+    if (statusEl) statusEl.textContent = `HTTP ${res.status} · ${ms}ms`;
+    if (respEl) respEl.textContent = formatted.slice(0, 8000);
+  } catch (err) {
+    if (statusEl) statusEl.textContent = 'Request failed';
+    if (respEl) respEl.textContent = String(err.message || err);
+  }
 }
 
 // ------------------------------------------------------------------

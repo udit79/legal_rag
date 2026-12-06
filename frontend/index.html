@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>RegGraph AI — Document Knowledge Platform</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/png" href="logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
@@ -29,9 +29,7 @@
   <!-- Minimal Initial Top Bar -->
   <header class="initial-top-nav">
     <div style="display: flex; align-items: center; gap: 12px;">
-      <div style="width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, #4f46e5, #7c3aed, #06b6d4); display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 18px rgba(99, 102, 241, 0.5);">
-        <svg width="20" height="20" fill="none" stroke="white" stroke-width="2.5" viewBox="0 0 24 24"><path d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-      </div>
+      <img src="logo.png" alt="RegGraph AI Logo" class="brand-logo-img">
       <div>
         <div style="font-size: 17px; font-weight: 800; color: var(--text-main);">RegGraph AI</div>
         <div style="font-size: 11px; color: var(--text-muted);">Document Knowledge Platform</div>
@@ -43,6 +41,12 @@
       <button onclick="openSettingsModal('api')" id="initialApiStatusPill" class="glass-pill-btn api-status-pill" title="Click to view API & Neo4j Settings">
         <span class="status-indicator-dot dot-live" id="initialApiStatusDot"></span>
         <span id="initialApiStatusText">API: Connected</span>
+      </button>
+
+      <!-- API Docs Button -->
+      <button onclick="openApiDocsModal()" class="glass-pill-btn" title="Open Interactive FastAPI Reference Docs">
+        <span>📘</span>
+        <span>Docs</span>
       </button>
 
       <!-- Settings Button -->
@@ -150,67 +154,17 @@
 </div>
 
 <!-- ================================================================
-     PAGE 2: ANALYTICS DASHBOARD (SIDEBAR APPEARS ONLY HERE)
+     PAGE 2: ANALYTICS DASHBOARD (FULL-WIDTH SPLIT WORKSPACE)
 ================================================================ -->
 <div id="screenDashboardAnalytics">
 
-  <!-- Left Sidebar (NO analytics, NO settings, NO name at bottom) -->
-  <aside class="glass-panel sidebar-panel">
-    <div>
-      <!-- Brand Logo -->
-      <div class="logo-container">
-        <div class="logo-triquetra-wrap">
-          <svg class="logo-triquetra-svg" viewBox="0 0 100 100" fill="none">
-            <defs>
-              <linearGradient id="triquetraGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#c084fc"/>
-                <stop offset="50%" stop-color="#818cf8"/>
-                <stop offset="100%" stop-color="#38bdf8"/>
-              </linearGradient>
-            </defs>
-            <circle cx="50" cy="38" r="24" stroke="url(#triquetraGrad)" stroke-width="4.5" fill="none"/>
-            <circle cx="36" cy="62" r="24" stroke="url(#triquetraGrad)" stroke-width="4.5" fill="none"/>
-            <circle cx="64" cy="62" r="24" stroke="url(#triquetraGrad)" stroke-width="4.5" fill="none"/>
-            <circle cx="50" cy="52" r="28" stroke="url(#triquetraGrad)" stroke-width="2" stroke-dasharray="4 4" fill="none" opacity="0.6"/>
-          </svg>
-        </div>
-        <div class="brand-title">RegGraph AI</div>
-        <div class="brand-subtitle">Document Knowledge Platform</div>
-      </div>
-
-      <!-- Navigation Menu: ONLY Graph Explorer -->
-      <nav>
-        <ul class="nav-menu-list">
-          <li>
-            <a href="#" class="nav-menu-item nav-pill-active">
-              <span class="nav-menu-icon">
-                <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                  <circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/>
-                  <path d="M8.5 7.5l7 0M7.5 8.5l3.5 7M16.5 8.5l-3.5 7"/>
-                </svg>
-              </span>
-              <span>Graph Explorer</span>
-            </a>
-          </li>
-        </ul>
-      </nav>
-    </div>
-
-    <!-- AI Promo Box at bottom of sidebar (No user name underneath) -->
-    <div class="ai-upgrade-promo-card">
-      <div class="promo-celestial-orb"></div>
-      <div class="promo-headline">Unlock deeper<br>insights with AI</div>
-      <button class="promo-upgrade-btn">Upgrade Plan &rarr;</button>
-    </div>
-  </aside>
-
-  <!-- Right Stage (Explorer Dashboard) -->
+  <!-- Main Dashboard Stage -->
   <div class="content-stage">
 
     <!-- Top App Bar -->
     <div class="top-stage-header">
       <div class="header-title-zone">
-        <div class="header-orb-badge"></div>
+        <img src="logo.png" alt="RegGraph AI Logo" class="brand-logo-img header-logo-img">
         <div>
           <h1 class="page-headline">Relational Knowledge Graph</h1>
           <div class="page-subheadline">Explore connections. Discover insights.</div>
@@ -221,6 +175,11 @@
         <button onclick="openSettingsModal('api')" id="dashboardApiStatusPill" class="glass-pill-btn api-status-pill" title="Click to view API & Neo4j Settings">
           <span class="status-indicator-dot dot-live" id="dashboardApiStatusDot"></span>
           <span id="dashboardApiStatusText">API: Connected</span>
+        </button>
+
+        <button onclick="openApiDocsModal()" class="glass-pill-btn" title="Open Interactive FastAPI Reference Docs">
+          <span>📘</span>
+          <span>Docs</span>
         </button>
 
         <button onclick="openSettingsModal()" class="glass-pill-btn" title="Configure Endpoints & Neo4j Pattern">
@@ -732,6 +691,49 @@
       <button class="glass-pill-btn" onclick="closeTraceViewer()">Close</button>
     </footer>
   </section>
+</div>
+
+<!-- ================================================================
+     INTERACTIVE FASTAPI-STYLE API DOCS MODAL
+================================================================ -->
+<div id="apiDocsModal" class="settings-modal-overlay" style="display: none;" onclick="if(event.target === this) closeApiDocsModal()">
+  <div class="settings-modal-card docs-modal-card" onclick="event.stopPropagation()">
+    <div class="settings-modal-header">
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <img src="logo.png" alt="RegGraph AI Logo" class="brand-logo-img" style="width: 36px; height: 36px; border-radius: 10px;">
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <h3 style="margin: 0; font-size: 17px; font-weight: 800; color: var(--text-main);">RegGraph AI — API Docs</h3>
+            <span class="docs-oas-badge">OAS 3.1</span>
+            <span class="docs-ver-badge">v1.0.0</span>
+          </div>
+          <div id="docsActiveServerText" style="font-size: 11.5px; color: var(--text-muted); margin-top: 2px;">FastAPI OpenAPI Reference &amp; Live Endpoint Explorer</div>
+        </div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <button onclick="openNativeFastApiDocs()" class="glass-pill-btn" style="padding: 6px 12px; font-size: 11.5px;" title="Open native Swagger UI (/docs)">
+          <span>⚡</span>
+          <span>Swagger /docs ↗</span>
+        </button>
+        <button class="settings-close-btn" onclick="closeApiDocsModal()" title="Close API Docs">✕</button>
+      </div>
+    </div>
+
+    <div class="docs-toolbar-strip">
+      <div class="docs-search-wrap">
+        <span style="opacity: 0.65;">🔍</span>
+        <input type="text" id="docsFilterInput" oninput="filterApiDocs(this.value)" class="docs-filter-input" placeholder="Filter endpoints by path, tag, or method (e.g. /api/query, /graph, POST)...">
+      </div>
+      <div class="docs-target-switch">
+        <button type="button" id="docsTargetLocalBtn" class="docs-target-btn active" onclick="switchDocsTarget('local')">Local UI API (:3000)</button>
+        <button type="button" id="docsTargetLiveBtn" class="docs-target-btn" onclick="switchDocsTarget('live')">Graph-RAG API (:8000)</button>
+      </div>
+    </div>
+
+    <div id="apiDocsBody" class="docs-scroll-body">
+      <div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px;">Loading OpenAPI specification…</div>
+    </div>
+  </div>
 </div>
 
 <!-- ================================================================

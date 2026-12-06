@@ -23,15 +23,26 @@ except ImportError:
     import fitz
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 BASE_DIR = Path(__file__).resolve().parent
 
+OPENAPI_TAGS = [
+    {"name": "System", "description": "Service health, readiness, and OpenAI key verification."},
+    {"name": "Ingestion & Analysis", "description": "Upload PDFs, parse text via PyMuPDF, and synthesize summaries/risks."},
+    {"name": "RAG & Chat", "description": "Grounded semantic retrieval and Q&A over indexed document chunks."},
+    {"name": "Knowledge Graph", "description": "Graph nodes, relationships, executive summaries, and risk matrices."},
+    {"name": "Neo4j", "description": "Neo4j-compatible graph JSON and Cypher query execution."},
+]
+
 app = FastAPI(
-    title="RegGraph AI — Document Knowledge Platform Backend",
+    title="RegGraph AI — Document Knowledge Platform API",
     version="1.0.0",
-    description="Graph-RAG Ingestion and Relational Analysis Engine"
+    description="Interactive API Reference for PDF Ingestion, Graph Synthesis, Grounded Q&A, Summaries, and Risk Analysis.",
+    openapi_tags=OPENAPI_TAGS,
+    docs_url=None,
 )
 
 # Allow CORS for local dev
@@ -94,20 +105,76 @@ current_state = DocumentState()
 # -----------------------------------------------------------------------------
 NO_CACHE_HEADERS = {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache", "Expires": "0"}
 
-@app.api_route("/", methods=["GET", "HEAD"], summary="Serve Index HTML")
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 async def serve_index():
     return FileResponse(BASE_DIR / "index.html", headers=NO_CACHE_HEADERS)
 
-@app.api_route("/styles.css", methods=["GET", "HEAD"], summary="Serve CSS Stylesheet")
+@app.api_route("/styles.css", methods=["GET", "HEAD"], include_in_schema=False)
 async def serve_styles():
     return FileResponse(BASE_DIR / "styles.css", media_type="text/css", headers=NO_CACHE_HEADERS)
 
-@app.api_route("/app.js", methods=["GET", "HEAD"], summary="Serve Frontend Client Script")
+@app.api_route("/app.js", methods=["GET", "HEAD"], include_in_schema=False)
 async def serve_app():
     return FileResponse(BASE_DIR / "app.js", media_type="application/javascript", headers=NO_CACHE_HEADERS)
 
+@app.api_route("/logo.png", methods=["GET", "HEAD"], include_in_schema=False)
+async def serve_logo():
+    return FileResponse(BASE_DIR / "logo.png", media_type="image/png", headers=NO_CACHE_HEADERS)
+
+@app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+async def serve_favicon():
+    return FileResponse(BASE_DIR / "logo.png", media_type="image/png", headers=NO_CACHE_HEADERS)
+
+@app.get("/docs", include_in_schema=False)
+async def custom_swagger_ui_html():
+    return get_swagger_ui_html(
+        openapi_url=app.openapi_url or "/openapi.json",
+        title="RegGraph AI — FastAPI Docs",
+        swagger_favicon_url="/logo.png",
+        swagger_ui_parameters={"docExpansion": "list", "defaultModelsExpandDepth": 1, "displayRequestDuration": True},
+    )
+
 
 OPENAI_DEFAULT_MODEL = "gpt-4o-mini"
+
+
+def _strip_markdown_stars_dashes(text: str) -> str:
+    """Removes raw markdown stars, horizontal dashes, and repeated underscores for clean UI rendering."""
+    if not text:
+        return ""
+    s = str(text)
+    s = re.sub(r'[_\-\*\u2014\u2013]{3,}', ' ', s)
+    s = re.sub(r'\*\*([^*]+)\*\*', r'<strong>\1</strong>', s)
+    s = re.sub(r'(?m)^\s*[-*•]\s+', '• ', s)
+    s = re.sub(r'\*{1,3}', '', s)
+    s = re.sub(r'\s{2,}', ' ', s)
+    return s.strip()
+
+
+def _clean_pdf_text(text: str, max_len: int = 225) -> str:
+    """Normalizes raw extracted PDF prose into clean, whole-word sentences without stars, dashes, or underscores."""
+    if not text:
+        return ""
+    s = re.sub(r'\s+', ' ', str(text)).strip()
+    s = re.sub(r'[_\-\*\.]{3,}', ' ', s)
+    s = re.sub(r'[\u2014\u2013]{2,}', ' ', s)
+    s = s.replace('—', ', ').replace('–', ' to ')
+    s = re.sub(r'^\(?[0-9a-zA-Z]{1,3}\)\s*', '', s)
+    s = re.sub(r'^Explanation\.\s*,?\s*', '', s, flags=re.IGNORECASE)
+    s = re.sub(r'\s*,\s*,+', ',', s)
+    s = re.sub(r'\s{2,}', ' ', s).strip(' ,;:-*')
+    if len(s) <= max_len:
+        return s
+    cut = s[:max_len]
+    # Prefer ending cleanly at a sentence boundary if one appears after 55% of the snippet
+    last_dot = cut.rfind('. ')
+    if last_dot >= int(max_len * 0.55):
+        return cut[:last_dot + 1].strip()
+    # Otherwise break cleanly on a full word boundary (never chop a word in half)
+    last_space = cut.rfind(' ')
+    if last_space >= 40:
+        cut = cut[:last_space]
+    return cut.rstrip(' ,;:-') + '.'
 
 
 def _extract_openai_key(request: Optional[Request]) -> str:
@@ -185,7 +252,9 @@ async def _enrich_state_with_openai(api_key: str, state: DocumentState) -> Dict[
 
     sys_prompt = (
         "You are a legal/regulatory document analyst. Extract structured JSON strictly from the provided PDF excerpts. "
-        "Do NOT invent facts not present in the excerpts. Cite exact page numbers."
+        "Do NOT invent facts not present in the excerpts. Cite exact page numbers. "
+        "NEVER use Markdown stars (*, **), repeated dashes (--, ---), or underscores (___) anywhere in the output; "
+        "write complete, clean HTML sentences using only <strong>, <div class=\"summary-meta-line\">, and <div class=\"summary-clause-quote\">."
     )
     user_prompt = (
         f"Document filename: {state.filename} ({state.page_count} pages).\n"
@@ -201,6 +270,11 @@ async def _enrich_state_with_openai(api_key: str, state: DocumentState) -> Dict[
     )
     parsed = await _openai_chat_json(api_key, sys_prompt, user_prompt, max_tokens=1800)
     if isinstance(parsed.get("summary_cards"), list) and parsed["summary_cards"]:
+        for card in parsed["summary_cards"]:
+            if isinstance(card, dict):
+                card["title"] = _strip_markdown_stars_dashes(card.get("title", ""))
+                card["summary"] = _strip_markdown_stars_dashes(card.get("summary", ""))
+                card["reference"] = _strip_markdown_stars_dashes(card.get("reference", ""))
         state.summary_cards = parsed["summary_cards"]
     if isinstance(parsed.get("risk_dossiers"), list) and parsed["risk_dossiers"]:
         state.risk_dossiers = parsed["risk_dossiers"]
@@ -214,7 +288,7 @@ async def _enrich_state_with_openai(api_key: str, state: DocumentState) -> Dict[
     if isinstance(parsed.get("profile"), dict):
         state.extracted_profile = {**(state.extracted_profile or {}), **parsed["profile"]}
     if isinstance(parsed.get("timeline"), str) and parsed["timeline"].strip():
-        state.extracted_profile["timeline"] = parsed["timeline"].strip()
+        state.extracted_profile["timeline"] = _strip_markdown_stars_dashes(parsed["timeline"].strip())
     return parsed
 
 
@@ -240,15 +314,16 @@ async def _query_with_openai(api_key: str, raw_q: str, state: DocumentState) -> 
     sys_prompt = (
         f"You are RegGraph AI analyzing '{state.filename}' ({state.page_count} pages). "
         "Answer ONLY from the provided PDF excerpts. Cite exact page numbers and quote key terms accurately. "
+        "NEVER use Markdown stars (*, **) or dashes (-, --, ---); format clearly with clean HTML headings (<strong>), <br>, and <ul><li> lists. "
         "If the answer is not in the excerpts, state that explicitly."
     )
     user_prompt = (
         f"Question: {raw_q}\n\n"
-        'Return JSON: {"answer_html": "<clean concise HTML using <strong>, <br>, &bull;, and <span class=\\"citation-tag\\">Page X</span>>", "citations": ["Section/Topic (Page X)"], "confidence": 0.0-1.0}\n\n'
+        'Return JSON: {"answer_html": "<clean concise HTML using <strong>, <br>, <ul><li>, and <span class=\\"citation-tag\\">Page X</span> with NO markdown stars or dashes>", "citations": ["Section/Topic (Page X)"], "confidence": 0.0-1.0}\n\n'
         f"PDF EXCERPTS:\n{context_str}"
     )
     res = await _openai_chat_json(api_key, sys_prompt, user_prompt, max_tokens=900)
-    answer_html = res.get("answer_html") or res.get("answer") or "No grounded answer returned."
+    answer_html = _strip_markdown_stars_dashes(res.get("answer_html") or res.get("answer") or "No grounded answer returned.")
     citations = res.get("citations") if isinstance(res.get("citations"), list) else [state.filename]
     try:
         conf = float(res.get("confidence", 0.94))
@@ -260,7 +335,7 @@ async def _query_with_openai(api_key: str, raw_q: str, state: DocumentState) -> 
 # -----------------------------------------------------------------------------
 # API ROUTE: HEALTH CHECK
 # -----------------------------------------------------------------------------
-@app.api_route("/api/health", methods=["GET", "HEAD"])
+@app.api_route("/api/health", methods=["GET", "HEAD"], tags=["System"], summary="Check Server & OpenAI Health")
 async def health_check(request: Request, verify_openai: int = 0):
     api_key = _extract_openai_key(request)
     openai_status = "configured" if api_key else "not_configured"
@@ -397,7 +472,7 @@ def extract_contract_intelligence(filename: str, pages_text: List[str], full_tex
 
     cure_m = re.search(r'(\d+)\s*(?:calendar\s+|business\s+)?days?\s+(?:to\s+cure|cure\s+period)', full_text, re.IGNORECASE)
     cure_days = int(cure_m.group(1)) if cure_m else None
-    notice_summary_str = f"{term_notice_days}d notice" + (f" / {cure_days}d cure" if cure_days else "") if term_notice_days else "Statutory / clause-defined"
+    notice_summary_str = f"{term_notice_days} days notice" + (f" with {cure_days} days cure" if cure_days else "") if term_notice_days else "Governed by statutory clauses"
     has_immediate_term = bool(re.search(r'(?:immediately\s+terminate|terminate\s+immediately|zero\s+days\s+notice|without\s+opportunity\s+to\s+cure)', full_text, re.IGNORECASE))
 
     # --- 4. LIABILITY CAPS / PENALTIES & INDEMNITY ---
@@ -408,7 +483,7 @@ def extract_contract_intelligence(filename: str, pages_text: List[str], full_tex
     elif pen_m:
         liab_cap_str = f"Up to {re.sub(chr(92) + 's+', ' ', pen_m.group(1).strip())}"
     else:
-        liab_cap_str = "Section-defined limit"
+        liab_cap_str = "Section Defined Limit"
     has_uncapped_ip = bool(re.search(r'(?:intellectual\s+property|infringement|patent|indemnification)\s+obligations\s+(?:shall\s+not\s+be\s+subject\s+to|excluded\s+from|shall\s+not\s+apply\s+to\s+the\s+limitations?|unlimited|uncapped)', full_text, re.IGNORECASE))
     has_statutory_penalty = bool(pen_m) or bool(re.search(r'\b(penalty|fine|non-compliance|contravention|breach\s+of\s+security)\b', full_text, re.IGNORECASE))
 
@@ -453,7 +528,7 @@ def extract_contract_intelligence(filename: str, pages_text: List[str], full_tex
         {"id": "party2", "label": party2_name[:22], "sub": party2_role[:18], "type": "hub", "r": 23, "icon": "☁", "color": "#a855f7", "role": "ORGANIZATION"},
         {"id": "agreement", "label": Path(filename).stem[:22].replace("_", " ").title(), "sub": "Document Scope", "type": "hub", "r": 25, "icon": "📜", "color": "#6366f1", "role": "APPLICATION"},
         {"id": "gov_law", "label": f"{gov_state} Venue", "sub": "Governing Law", "type": "obligation", "r": 19, "icon": "⚖", "color": "#8b5cf6", "role": "POLICY"},
-        {"id": "liability_cap", "label": "Liability Limit" if liab_cap_str == "Section-defined limit" else liab_cap_str[:18], "sub": "Financial / Penalty Cap", "type": "obligation", "r": 18, "icon": "🛡", "color": "#8b5cf6", "role": "OBLIGATION"},
+        {"id": "liability_cap", "label": "Liability Limit" if liab_cap_str == "Section Defined Limit" else liab_cap_str[:18], "sub": "Financial / Penalty Cap", "type": "obligation", "r": 18, "icon": "🛡", "color": "#8b5cf6", "role": "OBLIGATION"},
         {"id": "term_node", "label": f"Notice: {term_notice_days}d" if term_notice_days else "Statutory Duties", "sub": "Termination / Obligations", "type": "obligation", "r": 18, "icon": "⏱", "color": "#8b5cf6", "role": "OBLIGATION"}
     ]
 
@@ -504,7 +579,7 @@ def extract_contract_intelligence(filename: str, pages_text: List[str], full_tex
                 score = hits + bonus
                 if score > best_score:
                     best_score = score
-                    snippet = clean_blk[:240] + ("..." if len(clean_blk) > 240 else "")
+                    snippet = _clean_pdf_text(clean_blk, 220)
                     best_match = (f"Page {pno + 1}: \"{snippet}\"", pno + 1)
         return best_match if best_match else (fallback_text, 1)
 
@@ -597,38 +672,56 @@ def extract_contract_intelligence(filename: str, pages_text: List[str], full_tex
         "redline": f"...parties shall maintain documented safeguards and resolve disputes under {gov_state} law before {court_venue}."
     })
 
+    sec_body = re.sub(r'^Page \d+:\s*', '', sec_quote).strip('"')
+    liab_body = re.sub(r'^Page \d+:\s*', '', liab_quote).strip('"')
+    term_body = re.sub(r'^Page \d+:\s*', '', term_quote).strip('"')
+
     summary_cards = [
         {
             "id": "parties_card",
             "title": "🏛️ Scope, Entities & Authority",
             "badge": f"✓ {total_pages} Pages Indexed",
             "badge_class": "plain-badge-safe",
-            "summary": f"Parsed <strong>{filename}</strong> ({total_pages} pages). Primary entities detected: <strong>{party1_name}</strong> ({party1_role}) &amp; <strong>{party2_name}</strong> ({party2_role}).",
-            "reference": f"Document Overview · {filename} (Page 1)"
+            "summary": (
+                f"<div class=\"summary-meta-line\"><strong>Document:</strong> {filename} ({total_pages} pages)</div>"
+                f"<div class=\"summary-meta-line\"><strong>Primary Entity:</strong> {party1_name} ({party1_role})</div>"
+                f"<div class=\"summary-meta-line\"><strong>Counterparty / Authority:</strong> {party2_name} ({party2_role})</div>"
+            ),
+            "reference": f"Document Overview ({filename}, Page 1)"
         },
         {
             "id": "security_card",
             "title": "🛡️ Security, Breach & Audit Controls",
-            "badge": "✓ Controls Found" if (has_encryption or has_audit) else "⚠️ Verify Safeguards",
+            "badge": "✓ Controls Verified" if (has_encryption or has_audit) else "⚠️ Review Safeguards",
             "badge_class": "plain-badge-safe" if (has_encryption or has_audit) else "plain-badge-warn",
-            "summary": f"Page {sec_page}: {sec_quote.replace('Page ' + str(sec_page) + ': ', '')}",
-            "reference": f"{filename} · Page {sec_page}"
+            "summary": (
+                f"<div class=\"summary-meta-line\"><strong>Key Provision (Page {sec_page}):</strong> Security safeguards and data handling obligations extracted from the text.</div>"
+                f"<div class=\"summary-clause-quote\">{sec_body}</div>"
+            ),
+            "reference": f"{filename} (Page {sec_page})"
         },
         {
             "id": "liability_card",
             "title": "💰 Penalties, Liability & Indemnities",
             "badge": "🔴 High Exposure" if (has_uncapped_ip or has_statutory_penalty) else "✓ Standard",
             "badge_class": "plain-badge-crit" if (has_uncapped_ip or has_statutory_penalty) else "plain-badge-safe",
-            "summary": f"Ceiling / Exposure: <strong>{liab_cap_str}</strong>. {liab_quote.replace('Page ' + str(liab_page) + ': ', '')}",
-            "reference": f"{filename} · Page {liab_page}"
+            "summary": (
+                f"<div class=\"summary-meta-line\"><strong>Financial / Penalty Ceiling:</strong> {liab_cap_str}</div>"
+                f"<div class=\"summary-clause-quote\">{liab_body}</div>"
+            ),
+            "reference": f"{filename} (Page {liab_page})"
         },
         {
             "id": "jurisdiction_card",
-            "title": "⚖️ Notice, Obligations & Venue",
+            "title": "⚖️ Notice, Obligations & Governing Law",
             "badge": "⚠️ Immediate Clause" if has_immediate_term else f"✓ {gov_state}",
             "badge_class": "plain-badge-warn" if has_immediate_term else "plain-badge-safe",
-            "summary": f"Governed by <strong>{gov_state}</strong> (<strong>{court_venue}</strong>). Timeline: {notice_summary_str}. {term_quote.replace('Page ' + str(term_page) + ': ', '')}",
-            "reference": f"{filename} · Page {term_page}"
+            "summary": (
+                f"<div class=\"summary-meta-line\"><strong>Jurisdiction &amp; Forum:</strong> {gov_state} ({court_venue})</div>"
+                f"<div class=\"summary-meta-line\"><strong>Notice Structure:</strong> {notice_summary_str}</div>"
+                f"<div class=\"summary-clause-quote\">{term_body}</div>"
+            ),
+            "reference": f"{filename} (Page {term_page})"
         }
     ]
 
@@ -724,7 +817,7 @@ def _ingest_pdf_bytes_into_state(filename: str, contents: bytes, state: Document
 current_state._initialize_from_disk_or_empty()
 
 
-@app.post("/api/upload")
+@app.post("/api/upload", tags=["Ingestion & Analysis"], summary="Upload & Parse PDF Document")
 async def upload_document(request: Request, file: UploadFile = File(...)):
     """
     Accepts real uploaded PDF files, parses document content using PyMuPDF,
@@ -781,7 +874,7 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
     }
 
 
-@app.post("/api/analyze")
+@app.post("/api/analyze", tags=["Ingestion & Analysis"], summary="Re-Analyze Active PDF with OpenAI")
 async def analyze_active_document(request: Request):
     """Re-analyzes the currently loaded PDF using the supplied OpenAI API key."""
     if not current_state.chunks:
@@ -809,7 +902,7 @@ async def analyze_active_document(request: Request):
         "profile": prof,
     }
 # -----------------------------------------------------------------------------
-@app.post("/api/sample")
+@app.post("/api/sample", tags=["Ingestion & Analysis"], summary="Reload Repository PDF from Disk")
 async def load_sample_document():
     """Loads the repository PDF from disk if available without hardcoded mock strings."""
     current_state._initialize_from_disk_or_empty()
@@ -1066,7 +1159,7 @@ def _query_dynamic_document(raw_q: str, q: str, q_words: set):
     liab_cap = prof.get("liab_cap_str", "Standard statutory limits")
     term_days = prof.get("term_notice_days")
     cure_days = prof.get("cure_days")
-    notice_text = (f"{term_days} days advance written notice" + (f" with a {cure_days}-day cure period" if cure_days else "")) if term_days else "Governed by statutory / section-defined provisions"
+    notice_text = (f"{term_days} days advance written notice" + (f" with a {cure_days} day cure period" if cure_days else "")) if term_days else "Governed by statutory provisions"
     risks = prof.get("risk_dossiers", [])
     has_uncapped = prof.get("has_uncapped_ip", False)
     has_immediate = prof.get("has_immediate_term", False)
@@ -1089,27 +1182,30 @@ def _query_dynamic_document(raw_q: str, q: str, q_words: set):
 
     # 2. Summary / Overview
     if any(k in q for k in ["summar", "overview", "what is this document", "what is this agreement", "what is this contract", "tell me about this"]):
-        risk_bullets = "".join([f"<br>&bull; <strong>{r.get('title', 'Risk')}:</strong> {r.get('assessment', '')[:120]}..." for r in risks[:3]])
+        risk_bullets = "".join([f"<li><strong>{r.get('title', 'Risk')}:</strong> {_clean_pdf_text(r.get('assessment', ''), 260)}</li>" for r in risks[:3]])
         answer = (
-            f"<strong>Executive Summary of {current_state.filename}:</strong><br><br>"
-            f"This document establishes governing legal obligations between "
-            f"<span class=\"citation-tag\">{p1}</span> ({r1}) and <span class=\"citation-tag\">{p2}</span> ({r2}).<br><br>"
-            f"<strong>Key Legal Framework:</strong><br>"
-            f"&bull; <strong>Parties & Standing:</strong> {p1} ({r1}) &amp; {p2} ({r2}) across {current_state.page_count} parsed pages.<br>"
-            f"&bull; <strong>Governing Law:</strong> {gov_state} (Exclusive Forum: <span class=\"citation-tag\">{court_venue}</span>).<br>"
-            f"&bull; <strong>Liability Ceiling:</strong> Capped at {liab_cap}.<br>"
-            f"&bull; <strong>Termination &amp; Cure:</strong> {notice_text}.<br><br>"
-            f"⚠️ <strong>Identified Exposures ({len(risks)} Flagged):</strong>{risk_bullets}"
+            f"<div class=\"rich-heading\">Executive Summary of {current_state.filename}</div>"
+            f"<div>This document establishes governing legal obligations between "
+            f"<span class=\"citation-tag\">{p1}</span> ({r1}) and <span class=\"citation-tag\">{p2}</span> ({r2}).</div>"
+            f"<div class=\"rich-heading\">Key Legal Framework</div>"
+            f"<ul class=\"rich-list\">"
+            f"<li><strong>Parties &amp; Standing:</strong> {p1} ({r1}) and {p2} ({r2}) across {current_state.page_count} parsed pages.</li>"
+            f"<li><strong>Governing Law:</strong> {gov_state} (Forum: <span class=\"citation-tag\">{court_venue}</span>).</li>"
+            f"<li><strong>Liability Ceiling:</strong> {liab_cap}.</li>"
+            f"<li><strong>Notice &amp; Obligations:</strong> {notice_text}.</li>"
+            f"</ul>"
+            f"<div class=\"rich-heading\">Identified Exposures ({len(risks)} Flagged)</div>"
+            f"<ul class=\"rich-list\">{risk_bullets}</ul>"
         )
         return answer, [f"{current_state.filename} (Overview)", court_venue, gov_state], 0.98
 
     # 3. Parties / Standing / Roles
     if any(k in q for k in ["parties", "party", "who is", "who are", "appellant", "respondent", "customer", "provider", "vendor", "plaintiff", "defendant", "involve"]):
         answer = (
-            f"The legal parties extracted directly from <span class=\"citation-tag\">{current_state.filename}</span> are:<br><br>"
-            f"1. <span class=\"citation-tag\">{p1}</span> — <strong>{r1}</strong>.<br>"
-            f"2. <span class=\"citation-tag\">{p2}</span> — <strong>{r2}</strong>.<br><br>"
-            f"The parties are bound by the mutual obligations, representations, and statutory covenants defined in this document under the jurisdiction of <span class=\"citation-tag\">{court_venue}</span>."
+            f"The legal entities extracted from <span class=\"citation-tag\">{current_state.filename}</span> are:<br><br>"
+            f"1. <span class=\"citation-tag\">{p1}</span> ({r1}).<br>"
+            f"2. <span class=\"citation-tag\">{p2}</span> ({r2}).<br><br>"
+            f"The parties are governed under the jurisdiction of <span class=\"citation-tag\">{court_venue}</span>."
         )
         return answer, [f"Parties & Standing ({current_state.filename})"], 0.99
 
@@ -1225,7 +1321,7 @@ def _query_dynamic_document(raw_q: str, q: str, q_words: set):
     return answer, [f"Document Overview ({current_state.filename})"], 0.92
 
 
-@app.post("/api/query")
+@app.post("/api/query", tags=["RAG & Chat"], summary="Query Active PDF via RAG / OpenAI")
 async def execute_semantic_query(request: Request, payload: QueryRequest):
     """
     RAG semantic search and graph traversal query endpoint.
@@ -1262,7 +1358,7 @@ async def execute_semantic_query(request: Request, payload: QueryRequest):
 
 # API ROUTE: GRAPH DATA (GET /api/graph)
 # -----------------------------------------------------------------------------
-@app.get("/api/graph")
+@app.get("/api/graph", tags=["Knowledge Graph"], summary="Get Active Knowledge Graph")
 async def get_active_graph():
     return {
         "document": current_state.filename,
@@ -1278,7 +1374,7 @@ async def get_active_graph():
 # -----------------------------------------------------------------------------
 # API ROUTE: EXECUTIVE SUMMARY (GET /api/summary)
 # -----------------------------------------------------------------------------
-@app.get("/api/summary")
+@app.get("/api/summary", tags=["Knowledge Graph"], summary="Get Executive Summary Cards")
 async def get_executive_summary():
     profile = getattr(current_state, "extracted_profile", {}) or {}
     return {
@@ -1301,7 +1397,7 @@ async def get_executive_summary():
 # -----------------------------------------------------------------------------
 # API ROUTE: RISK MATRIX & REDLINES (GET /api/risks)
 # -----------------------------------------------------------------------------
-@app.get("/api/risks")
+@app.get("/api/risks", tags=["Knowledge Graph"], summary="Get Identified Risk Dossiers")
 async def get_risk_matrix():
     crit = sum(1 for r in current_state.risk_dossiers if r.get("severity_class") == "crit")
     mod = sum(1 for r in current_state.risk_dossiers if r.get("severity_class") == "mod")
@@ -1321,7 +1417,7 @@ async def get_risk_matrix():
 # API ROUTE: NEO4J GRAPH FORMAT (GET /api/neo4j/graph)
 # Strictly adheres to Neo4j Graph DB Pattern (nodes + relationships)
 # -----------------------------------------------------------------------------
-@app.get("/api/neo4j/graph")
+@app.get("/api/neo4j/graph", tags=["Neo4j"], summary="Get Neo4j-Formatted Graph JSON")
 async def get_neo4j_graph():
     """
     Returns knowledge graph strictly formatted as Neo4j Graph Database JSON:
@@ -1376,7 +1472,7 @@ class CypherQueryRequest(BaseModel):
     query: str
     params: Optional[Dict[str, Any]] = None
 
-@app.post("/api/neo4j/cypher")
+@app.post("/api/neo4j/cypher", tags=["Neo4j"], summary="Execute Read-Only Cypher Preview")
 async def execute_cypher_query(payload: CypherQueryRequest):
     """
     Cypher execution endpoint returning standard Neo4j record structures.
