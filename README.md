@@ -37,7 +37,7 @@ flowchart LR
     Worker --> Canonical[Canonical text, OCR and optional VLM]
     Canonical --> Screen[Chunk screening and provenance]
     Screen --> SB[(Supabase provenance and private crops)]
-    Screen --> Import[Explicit Neo4j corpus import]
+    SB --> Import[Automatic Neo4j structural indexing after ingestion]
     Import --> Neo4j[(Neo4j graph and search indexes)]
     Neo4j --> Search[Full-text, vector, hybrid and visual graph search]
     Search --> API[FastAPI graph and chat APIs]
@@ -46,11 +46,13 @@ flowchart LR
     API -. traces .-> Jaeger[Jaeger / OTLP]
 ```
 
-PDF ingestion and Neo4j graph import are separate operations. The API's
-`POST /ingestion` and `POST /ingestion/batch` perform document ingestion and
-persist provenance when Supabase is configured. The explicit corpus CLI reads
-the latest persisted output and imports it to Neo4j; the API does not silently
-rebuild or replace the graph during startup.
+The API's `POST /ingestion` and `POST /ingestion/batch` persist the screened
+document and final CPCR output to Supabase, then automatically import its
+structural document and chunk graph into the configured Neo4j database before
+returning success. If Neo4j indexing fails, the request returns an error rather
+than reporting a completed upload; the persisted Supabase output can be retried
+through the corpus CLI. The CLI remains useful for dry-runs and explicit
+re-imports, and API startup does not rebuild or replace the corpus.
 
 ## Quick start
 
@@ -85,8 +87,8 @@ host is a development aid, not a production deployment server.
 
 | Route                                     | Purpose                                                                     |
 | ----------------------------------------- | --------------------------------------------------------------------------- |
-| `POST /ingestion`                         | Ingest one PDF.                                                             |
-| `POST /ingestion/batch`                   | Ingest up to 10 PDFs independently.                                         |
+| `POST /ingestion`                         | Ingest one PDF and automatically index it in Neo4j.                         |
+| `POST /ingestion/batch`                   | Ingest and index up to 10 PDFs independently.                               |
 | `GET /graph`                              | Read a paginated graph snapshot for frontend rendering.                     |
 | `POST /graph/search`                      | Retrieve and fuse text and image-derived graph evidence.                    |
 | `GET /visual-assets/{run}/{page}/{block}` | Serve a hash-verified private image crop.                                   |
@@ -101,8 +103,10 @@ protected environment.
 
 ## Neo4j corpus and embeddings
 
-Neo4j schema bootstrap and corpus import are explicit operations. The corpus
-CLI defaults to dry-run; writing requires `--apply`. Inspect its options with:
+The API bootstraps the structural Neo4j schema on the first successful upload
+and automatically writes each completed ingestion. The corpus CLI remains an
+optional manual dry-run/re-import tool; it defaults to dry-run and writing
+requires `--apply`. Inspect its options with:
 
 ```powershell
 uv run python -m src.graph.corpus_cli --help
@@ -120,9 +124,9 @@ reindex.
 Chunk `raw_text` remains the source for screening, quotations, and evidence.
 `retrieval_text` is a derived search field with reversible edits; it is not
 used as quoted evidence. Chunk sources retain document hash, ingestion run,
-page, block, reading order, and text offsets. An ingestion upload and a graph
-import are separate: inspect the corpus CLI in dry-run mode before enabling
-`--apply`.
+page, block, reading order, and text offsets. Every successful API upload is
+automatically imported into Neo4j after its persisted provenance is validated.
+Use the corpus CLI for deliberate dry-runs and manual re-imports.
 
 The graph supports enterprise concepts such as organizations, applications,
 policies, obligations, controls, findings, risks, and evidence. Semantic claims

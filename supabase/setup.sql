@@ -336,7 +336,7 @@ alter table public.image_screening_results
     add column if not exists image_object_path text,
     add column if not exists image_file_size_bytes bigint;
 
-do $
+do $$
 begin
     if not exists (
         select 1 from pg_catalog.pg_constraint
@@ -356,7 +356,7 @@ begin
             );
     end if;
 end;
-$;
+$$;
 
 create or replace function public.persist_ingestion_screening(p_payload jsonb)
 returns void

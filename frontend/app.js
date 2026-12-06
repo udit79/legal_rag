@@ -181,6 +181,92 @@ function unstageDocument() {
   document.getElementById('initialProcessingScan').style.display = 'none';
 }
 
+function createIngestionProgressId() {
+  if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function uploadPdfWithProgress(file, progressId, onUploadProgress) {
+  return new Promise((resolve, reject) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', apiUrl('/ingestion'));
+    Object.entries(apiHeaders()).forEach(([name, value]) => {
+      xhr.setRequestHeader(name, value);
+    });
+    xhr.setRequestHeader('X-Ingestion-Progress-ID', progressId);
+    xhr.upload.addEventListener('progress', event => {
+      if (event.lengthComputable) {
+        onUploadProgress(event.loaded, event.total);
+      }
+    });
+    xhr.onload = () => {
+      if (!xhr.status) {
+        reject(new Error('The ingestion API connection was interrupted.'));
+        return;
+      }
+      let payload = {};
+      try {
+        payload = JSON.parse(xhr.responseText || '{}');
+      } catch {
+        payload = {};
+      }
+      resolve({
+        ok: xhr.status >= 200 && xhr.status < 300,
+        status: xhr.status,
+        payload
+      });
+    };
+    xhr.onerror = () => reject(new Error('The ingestion API could not be reached.'));
+    xhr.onabort = () => reject(new Error('The PDF upload was interrupted.'));
+    xhr.send(formData);
+  });
+}
+
+function startIngestionProgressPolling(progressId, onProgress) {
+  let stopped = false;
+  let activeController = null;
+  let warningLogged = false;
+  const pollingTask = (async () => {
+    while (!stopped) {
+      activeController = new AbortController();
+      try {
+        const response = await fetch(
+          apiUrl(`/ingestion/progress/${encodeURIComponent(progressId)}`),
+          { headers: apiHeaders(), signal: activeController.signal }
+        );
+        if (response.ok) {
+          onProgress(await response.json());
+        } else if (response.status !== 404) {
+          throw new Error(`Progress endpoint returned HTTP ${response.status}`);
+        }
+      } catch (error) {
+        if (!stopped && !warningLogged) {
+          console.warn('Live ingestion progress is temporarily unavailable.', error);
+          warningLogged = true;
+        }
+      } finally {
+        activeController = null;
+      }
+      if (!stopped) await new Promise(resolve => setTimeout(resolve, 450));
+    }
+  })();
+  return async () => {
+    stopped = true;
+    activeController?.abort();
+    await pollingTask;
+  };
+}
+
 async function executeDocumentAnalyticsFlow() {
   if (App.apiMode === 'standalone') {
     const scan = document.getElementById('initialProcessingScan');
@@ -203,27 +289,65 @@ async function executeDocumentAnalyticsFlow() {
   const pTitle = document.getElementById('initialProcTitle');
   const pSub = document.getElementById('initialProcSub');
 
-  if (pBar) pBar.style.width = '35%';
-  if (pNum) pNum.textContent = '…';
-  if (pTitle) pTitle.textContent = 'Uploading and processing PDF…';
-  if (pSub) pSub.textContent = 'Waiting for ingestion screening and persistence to finish.';
+  let displayedPercent = 0;
+  const updateProgress = (percent, title, subtitle, numberLabel) => {
+    displayedPercent = Math.max(displayedPercent, Math.min(100, percent));
+    if (pBar) pBar.style.width = `${displayedPercent}%`;
+    if (pNum) pNum.textContent = numberLabel || `${displayedPercent}%`;
+    if (pTitle) pTitle.textContent = title;
+    if (pSub) pSub.textContent = subtitle;
+  };
+  updateProgress(0, 'Uploading PDF…', 'Preparing upload to the ingestion API.', '0%');
+  const progressId = createIngestionProgressId();
+  const stopProgressPolling = startIngestionProgressPolling(progressId, progress => {
+    const failed = progress.status === 'failed';
+    const completed = progress.status === 'succeeded';
+    updateProgress(
+      progress.percent,
+      failed ? 'Ingestion failed' : completed ? 'Ingestion completed' : progress.message,
+      progress.error_code || progress.message,
+      completed ? 'Done' : `Stage ${progress.step}/${progress.total_steps}`
+    );
+  });
 
   try {
-    const formData = new FormData();
-    formData.append('file', stagedFileObject);
-    let response;
+    let payload;
     let usedDemo = false;
+    let liveResponse;
     try {
-      response = await fetch(apiUrl('/ingestion'), {
-        method: 'POST', headers: apiHeaders(), body: formData
-      });
+      liveResponse = await uploadPdfWithProgress(
+        stagedFileObject,
+        progressId,
+        (loaded, total) => {
+          const fraction = total > 0 ? loaded / total : 0;
+          const uploadPercent = Math.round(fraction * 10);
+          updateProgress(
+            uploadPercent,
+            'Uploading PDF…',
+            `${Math.round(fraction * 100)}% of the file uploaded.`,
+            `${Math.round(fraction * 100)}%`
+          );
+        }
+      );
     } catch (liveErr) {
       if (App.apiMode === 'live') throw liveErr;
       usedDemo = true;
-      response = await fetch(demoUrl('/api/upload'), { method: 'POST', headers: demoHeaders(), body: formData });
+      const formData = new FormData();
+      formData.append('file', stagedFileObject);
+      const demoResponse = await fetch(demoUrl('/api/upload'), {
+        method: 'POST', headers: demoHeaders(), body: formData
+      });
+      payload = await demoResponse.json().catch(() => ({}));
+      if (!demoResponse.ok) {
+        throw new Error(apiErrorMessage(payload, demoResponse.status));
+      }
     }
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(apiErrorMessage(payload, response.status));
+    if (!usedDemo) {
+      payload = liveResponse.payload;
+      if (!liveResponse.ok) {
+        throw new Error(apiErrorMessage(payload, liveResponse.status));
+      }
+    }
     if (usedDemo && payload.graph) {
       const normalized = normalizeNeo4jGraph({
         nodes: (payload.graph.nodes || []).map(n => ({ ...n, labels: [n.role || 'ENTITY'], properties: { ...n, name: n.label } })),
@@ -248,20 +372,26 @@ async function executeDocumentAnalyticsFlow() {
       App.demoRiskData = null;
       resetChatThreadForDocument(App.stagedDocName);
     }
-    if (pBar) pBar.style.width = '100%';
-    if (pNum) pNum.textContent = 'Done';
-    if (pTitle) pTitle.textContent = '✓ Ingestion completed';
-    if (pSub) pSub.textContent = usedDemo
-      ? `Parsed ${payload.document?.name || stagedFileObject.name} via local server.`
-      : `Ingestion returned ${payload.revised_chunks?.length ?? 0} chunks. Refreshing the current Neo4j graph; graph import is a separate operation.`;
+    updateProgress(
+      100,
+      '✓ Ingestion completed',
+      usedDemo
+        ? `Parsed ${payload.document?.name || stagedFileObject.name} via local server.`
+        : 'Ingestion and Neo4j graph indexing completed. Refreshing the graph.',
+      'Done'
+    );
     await new Promise(resolve => setTimeout(resolve, 400));
     finishProcessingAndEnterDashboard();
   } catch (error) {
-    if (pBar) pBar.style.width = '100%';
-    if (pNum) pNum.textContent = 'Error';
-    if (pTitle) pTitle.textContent = 'Ingestion failed';
-    if (pSub) pSub.textContent = error.message || 'The ingestion API could not be reached.';
+    updateProgress(
+      displayedPercent,
+      'Ingestion failed',
+      error.message || 'The ingestion API could not be reached.',
+      'Error'
+    );
     document.getElementById('initialTriggerBtnWrapper').style.display = 'block';
+  } finally {
+    await stopProgressPolling();
   }
 }
 
@@ -2115,6 +2245,29 @@ function closeSettingsModal() {
   const modal = document.getElementById('settingsModal');
   if (modal) modal.style.display = 'none';
 }
+
+function openTraceViewer() {
+  const modal = document.getElementById('traceViewerModal');
+  const frame = document.getElementById('traceViewerFrame');
+  const traceLink = modal?.querySelector('a[href]');
+  if (!modal || !frame || !traceLink) return;
+  frame.loading = 'eager';
+  if (frame.src === 'about:blank') frame.src = traceLink.href;
+  modal.style.display = 'flex';
+}
+
+function closeTraceViewer() {
+  const modal = document.getElementById('traceViewerModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function handleTraceViewerBackdropClick(event) {
+  if (event.target?.id === 'traceViewerModal') closeTraceViewer();
+}
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeTraceViewer();
+});
 
 function handleSettingsBackdropClick(e) {
   if (e.target && e.target.id === 'settingsModal') {

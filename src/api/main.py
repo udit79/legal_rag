@@ -30,6 +30,7 @@ from neo4j.exceptions import AuthError, DriverError, ServiceUnavailable, Session
 from pydantic import BaseModel
 
 from src.infrastructure.neo4j_client import DbConnect, create_db_connect, run_query
+from src.graph.ingestion_indexer import IngestionGraphIndexer
 from src.graph.embeddings import EmbeddingConfig, create_embedding_provider
 from src.graph.retrieval import (
     FullTextRetriever,
@@ -38,6 +39,7 @@ from src.graph.retrieval import (
     VisualGraphRetriever,
 )
 from src.api.upload_limits import UploadBodyLimitMiddleware
+from src.api.ingestion_progress import IngestionProgress, IngestionProgressStore
 from src.ingestion.pipeline import (
     ChunkDisposition,
     CPCRIngestionResponse,
@@ -98,6 +100,15 @@ class ReadinessResponse(BaseModel):
     test_value: str
 class ErrorResponse(BaseModel):
     detail: str
+class IngestionProgressResponse(BaseModel):
+    progress_id: str
+    status: Literal["processing", "succeeded", "failed"]
+    stage: str
+    message: str
+    percent: int
+    step: int
+    total_steps: int
+    error_code: str | None = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     print("Application starting up...")
@@ -122,6 +133,7 @@ async def lifespan(app: FastAPI):
     app.state.chat_runtime = None
     app.state.chat_persistence = None
     app.state.chat_corpus_reader = None
+    app.state.ingestion_graph_indexer = None
     app.state.chat_openai_client = None
     embedding_config = None
     vector_retriever = None
@@ -170,6 +182,11 @@ async def lifespan(app: FastAPI):
 
         db_connection = create_db_connect()
         app.state.db = db_connection
+        if app.state.chat_corpus_reader is not None:
+            app.state.ingestion_graph_indexer = IngestionGraphIndexer(
+                app.state.chat_corpus_reader,
+                db_connection,
+            )
         if any(os.environ.get(key) for key in (
             "EMBEDDING_PROVIDER", "EMBEDDING_MODEL", "EMBEDDING_DIMENSIONS"
         )):
@@ -269,6 +286,7 @@ async def lifespan(app: FastAPI):
     print("Application shutting down...")
 load_dotenv()
 app=FastAPI(lifespan=lifespan)
+app.state.ingestion_progress = IngestionProgressStore()
 frontend_origins = [
     origin.strip()
     for origin in os.getenv(
@@ -282,7 +300,7 @@ app.add_middleware(
     allow_origins=frontend_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-Ingestion-Progress-ID"],
 )
 app.include_router(graph_router)
 app.include_router(chat_router)
@@ -320,8 +338,71 @@ def check_health():
 async def ingest_pdf_endpoint(
     request: Request, file: UploadFile = File(...)
 ) -> CPCRIngestionResponse:
-    result = await _process_pdf_upload(request, file)
+    progress_id_header = request.headers.get("X-Ingestion-Progress-ID")
+    progress_id = None
+    if progress_id_header:
+        try:
+            progress_id = uuid.UUID(progress_id_header).hex
+        except ValueError as exc:
+            await file.close()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "INVALID_INGESTION_PROGRESS_ID"},
+            ) from exc
+        request.app.state.ingestion_progress.start(progress_id)
+
+    state = _PdfProcessingState(
+        ingestion_run_id=uuid.uuid4().hex,
+        progress_id=progress_id,
+    )
+    try:
+        result = await _process_pdf_upload(request, file, state=state)
+    except HTTPException as exc:
+        if progress_id is not None:
+            detail = exc.detail
+            error_code = (
+                detail.get("code")
+                if isinstance(detail, dict) and isinstance(detail.get("code"), str)
+                else f"HTTP_{exc.status_code}"
+            )
+            request.app.state.ingestion_progress.fail(progress_id, error_code)
+        raise
+    except Exception:
+        if progress_id is not None:
+            request.app.state.ingestion_progress.fail(
+                progress_id, "INGESTION_INTERNAL_ERROR"
+            )
+        raise
+    if progress_id is not None:
+        request.app.state.ingestion_progress.succeed(progress_id)
     return result.response
+
+
+@app.get(
+    "/ingestion/progress/{progress_id}",
+    summary="Get PDF ingestion progress",
+    tags=["Ingestion"],
+    response_model=IngestionProgressResponse,
+)
+async def get_ingestion_progress(
+    request: Request, progress_id: str
+) -> IngestionProgressResponse:
+    try:
+        normalized_progress_id = uuid.UUID(progress_id).hex
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "INGESTION_PROGRESS_NOT_FOUND"},
+        ) from exc
+    progress: IngestionProgress | None = request.app.state.ingestion_progress.get(
+        normalized_progress_id
+    )
+    if progress is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "INGESTION_PROGRESS_NOT_FOUND"},
+        )
+    return IngestionProgressResponse(**progress.__dict__)
 
 
 class BatchIngestionFileResult(BaseModel):
@@ -342,6 +423,7 @@ class BatchIngestionResponse(BaseModel):
 @dataclass
 class _PdfProcessingState:
     ingestion_run_id: str
+    progress_id: str | None = None
     document_id: str | None = None
     page_count: int | None = None
     chunk_count: int | None = None
@@ -436,11 +518,22 @@ async def _process_pdf_upload(
 ) -> _ProcessedPdf:
     state = state or _PdfProcessingState(ingestion_run_id=uuid.uuid4().hex)
     ingestion_run_id = state.ingestion_run_id
+    def update_progress(stage: str) -> None:
+        if state.progress_id is not None:
+            request.app.state.ingestion_progress.update(state.progress_id, stage)
+
     if file.content_type not in {"application/pdf", "application/octet-stream"}:
         await file.close()
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail="Upload must be a PDF file",
+        )
+    graph_indexer = getattr(request.app.state, "ingestion_graph_indexer", None)
+    if graph_indexer is None:
+        await file.close()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "GRAPH_INDEXING_NOT_CONFIGURED"},
         )
 
     with TemporaryDirectory(prefix="graph-rag-ingestion-") as temp_dir:
@@ -461,6 +554,7 @@ async def _process_pdf_upload(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Uploaded PDF is empty",
                 )
+            update_progress("file_screening")
             screening_policy = request.app.state.screening_policy
             try:
                 with _TRACER.start_as_current_span("ingestion.file_gate") as span:
@@ -506,6 +600,7 @@ async def _process_pdf_upload(
                         "request_id": ingestion_run_id,
                     },
                 ) from exc
+            update_progress("parsing_pdf")
             with _TRACER.start_as_current_span("ingestion.parser_worker") as span:
                 parsed = await request.app.state.parser_worker.parse_pdf(
                     source,
@@ -534,6 +629,7 @@ async def _process_pdf_upload(
                 raise ParserWorkerError("Worker preflight page count differs from G0")
             if file_screening.file_size_bytes != features.file_size_bytes:
                 raise ParserWorkerError("Worker preflight file size differs from G0")
+            update_progress("recovering_pages")
             with _TRACER.start_as_current_span(
                 "ingestion.scaledown_extract_fallback"
             ) as span:
@@ -559,6 +655,7 @@ async def _process_pdf_upload(
                 source, canonical
             )
             prepared_image_crops = worker_crops
+            update_progress("screening_images")
             with _TRACER.start_as_current_span("ingestion.image_ocr_screening") as span:
                 image_screening_results = await screen_image_crops(
                     prepared_image_crops,
@@ -621,6 +718,7 @@ async def _process_pdf_upload(
                     )
                     image_vlm_results = ()
                     canonical = canonical_without_vlm
+            update_progress("chunking")
             ingestion = await run_in_threadpool(
                 ingest_pdf,
                 file_screening=file_screening,
@@ -692,6 +790,7 @@ async def _process_pdf_upload(
                 trust_tier=TrustTier.T3_UNAUTHENTICATED_EXTERNAL,
             )
             try:
+                update_progress("screening_chunks")
                 with _TRACER.start_as_current_span("ingestion.screening") as span:
                     screened = await request.app.state.screening_service.screen_batch(
                         ingestion.chunking.document.chunks,
@@ -735,6 +834,7 @@ async def _process_pdf_upload(
                     detail={"code": "IMAGE_SCREENING_ALIGNMENT_FAILED"},
                 ) from exc
             provenance_store = request.app.state.provenance_store
+            update_progress("persisting_provenance")
             if provenance_store is not None:
                 with _TRACER.start_as_current_span(
                     "ingestion.provenance.screening_persistence"
@@ -812,6 +912,7 @@ async def _process_pdf_upload(
                         "blocked_chunks": blocked_chunks,
                     },
                 )
+            update_progress("continuity_review")
             cpcr = await classify_page_continuity(
                 ingestion,
                 request.app.state.scaledown_client,
@@ -833,6 +934,7 @@ async def _process_pdf_upload(
                     },
                 )
             revised = revise_chunks_after_cpcr(ingestion, cpcr, screened)
+            update_progress("persisting_final_output")
             if provenance_store is not None:
                 try:
                     await provenance_store.persist_cpcr_output(
@@ -845,6 +947,32 @@ async def _process_pdf_upload(
                     raise HTTPException(
                         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                         detail={"code": "CPCR_PROVENANCE_PERSISTENCE_FAILED"},
+                    ) from exc
+            update_progress("indexing_neo4j")
+            with _TRACER.start_as_current_span("ingestion.neo4j_indexing") as span:
+                span.set_attribute("db.system", "neo4j")
+                span.set_attribute(
+                    "ingestion.source_sha256", document_context.source_sha256
+                )
+                try:
+                    write_counts = await graph_indexer.index(
+                        document_context.source_sha256
+                    )
+                    for key, value in write_counts.items():
+                        span.set_attribute(f"graph.write.{key}", value)
+                except Exception as exc:
+                    span.record_exception(exc)
+                    span.set_status(Status(StatusCode.ERROR, type(exc).__name__))
+                    _LOGGER.exception(
+                        "Neo4j graph indexing failed after ingestion persistence",
+                        extra={
+                            "ingestion_run_id": ingestion_run_id,
+                            "document_id": ingestion.document_id,
+                        },
+                    )
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail={"code": "NEO4J_INDEXING_FAILED"},
                     ) from exc
             response = CPCRIngestionResponse(
                 revised_chunks=revised.chunks,

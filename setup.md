@@ -192,23 +192,22 @@ NEO4J_DATABASE=rag
 ```
 
 The application does not create your Neo4j DBMS or database. It connects to the
-database named here. Structural graph schema/import and embedding indexing are
-separate explicit operations; starting the API does not create corpus nodes or
-generate embeddings.
+database named here. On the first successful PDF upload, the API bootstraps the
+structural graph schema and automatically imports that document and its chunks.
+Embedding generation and vector-index setup remain separate explicit steps.
 
-After source ingestion is persisted, inspect the corpus import options and
-manifest before writing:
+For an optional manual corpus dry-run or re-import, inspect the CLI options:
 
 ```powershell
 uv run python -m src.graph.corpus_cli --help
 uv run python -m src.graph.corpus_cli --manifest path\to\manifest.json
 ```
 
-The second command is dry-run by default. `--apply` performs Neo4j writes;
-`--verify-idempotency` is available with `--apply`. `--visual-knowledge` also
-requires an explicitly isolated Neo4j database configured through
-`NEO4J_TEST_DATABASE`. Avoid using live/production databases for initial
-validation.
+The CLI is dry-run by default. `--apply` performs Neo4j writes;
+`--verify-idempotency` is available with `--apply`. Normal API uploads do not
+require this command. `--visual-knowledge` also requires an explicitly isolated
+Neo4j database configured through `NEO4J_TEST_DATABASE`. Avoid using
+live/production databases for initial validation.
 
 ## 6. Configure the application environment
 
@@ -251,11 +250,11 @@ successful Neo4j check:
 Invoke-RestMethod http://127.0.0.1:8000/health/ready
 ```
 
-Open <http://127.0.0.1:8000/docs> for the API routes. Upload a small test PDF
-through the ingestion endpoint or the UI. If `SUPABASE_URL` and
-`SUPABASE_SERVICE_ROLE_KEY` are configured, ingestion provenance and image
-records use that Supabase project. Use a disposable/test corpus for initial
-checks.
+Open <http://127.0.0.1:8000/docs> for the API routes. Configure
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` for ingestion provenance; a
+successful upload persists its screened output to Supabase and automatically
+indexes the structural graph in the configured Neo4j database before returning
+success. Use a disposable/test corpus for initial checks.
 
 To use the bundled development UI, open a second PowerShell window in the
 repository root and run:
@@ -270,9 +269,19 @@ It connects to the backend at `http://127.0.0.1:8000` by default. The
 sample in-memory data; use Live API mode for real ingestion and graph/chat
 results. Keep this development host local.
 
-For traces, open Jaeger at <http://localhost:16686>. Select the service emitted
-by the API (currently `graph_rag.api`). With the in-memory Jaeger setup, traces
-are temporary.
+In the UI, select **Traces** to open Jaeger in an embedded viewer; use **Open in
+new tab** if the embedded page is unavailable. Jaeger must be reachable at
+<http://localhost:16686>. Select the API service (currently `graph_rag.api`).
+With the in-memory Jaeger setup, traces are temporary and can take a few
+seconds to appear because exports are batched.
+
+During a Live API PDF upload, the progress bar reports upload bytes first, then
+the current backend ingestion stage through `/ingestion/progress/{progress_id}`.
+The stage-based percentage is a milestone indicator, not an estimate of
+remaining time; Jaeger traces are for inspecting completed spans, not driving
+the live progress display. Progress is kept in the API process for up to one
+hour, so the standard single-process development server can serve its polling
+requests consistently.
 
 ## 8. Common setup checks
 
@@ -285,7 +294,8 @@ are temporary.
   network access and that the database is online.
 - **Supabase chat connection fails:** use the direct connection or session
   pooler (port 5432), verify the password is URL-encoded when it has reserved
-  characters, and ensure `supabase/setup.sql` was applied to a fresh project.
+  characters (`@` must be `%40`), and ensure `supabase/setup.sql` was applied
+  to a fresh project.
 - **No traces appear:** verify Jaeger is running, port 4318 is published and
   `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` ends in `/v1/traces`.
 - **Embedding or retrieval reports index mismatch:** confirm configured
