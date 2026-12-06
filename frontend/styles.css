@@ -1701,6 +1701,78 @@ html.light .qa-text-input-field:focus {
   gap: 14px;
 }
 
+.analysis-result-card,
+.analysis-progress-card,
+.analysis-error-card,
+.analysis-placeholder {
+  grid-column: 1 / -1;
+}
+
+.analysis-result-heading,
+.analysis-citations-heading,
+.analysis-progress-message {
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.analysis-answer {
+  margin-top: 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.analysis-citations-heading {
+  margin-top: 20px;
+  font-size: 12px;
+}
+
+.analysis-progress-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.analysis-progress-card p,
+.analysis-error-card p,
+.analysis-placeholder p {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.analysis-spinner {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  border: 2px solid rgba(129, 140, 248, 0.28);
+  border-top-color: var(--accent-strong);
+  border-radius: 50%;
+  animation: analysisSpin 0.8s linear infinite;
+}
+
+.analysis-progress-message {
+  margin-bottom: 4px;
+}
+
+.action-row-item:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+@keyframes analysisSpin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .analysis-spinner {
+    animation: none;
+  }
+}
+
 .summary-card-tile {
   padding: 18px 20px;
   border-radius: var(--radius-card);

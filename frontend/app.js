@@ -32,6 +32,9 @@ const App = {
   chatConversationId: localStorage.getItem('legal_chat_conversation_id') || null,
   chatDocuments: [],
   pendingSkillHint: null,
+  analysisInFlight: false,
+  analysisRequestId: 0,
+  analysisCache: new Map(),
   activeRedlines: {},
   demoDocumentMeta: null,
   demoSummaryData: null,
@@ -163,6 +166,8 @@ function openExistingKnowledgeGraph() {
   App.demoDocumentMeta = null;
   App.demoSummaryData = null;
   App.demoRiskData = null;
+  resetAnalysisPanels();
+  resetChatThreadForDocument(App.stagedDocName);
   enterDashboardAnalyticsScreen();
 }
 
@@ -276,6 +281,7 @@ async function executeDocumentAnalyticsFlow() {
     document.getElementById('initialTriggerBtnWrapper').style.display = 'block';
     return;
   }
+  resetAnalysisPanels();
   if (!stagedFileObject) {
     openExistingKnowledgeGraph();
     return;
@@ -1165,6 +1171,294 @@ function switchWorkspaceTab(tabId) {
   });
 }
 
+function replaceWithAnalysisPlaceholder(container, title, description) {
+  if (!container) return;
+  const card = document.createElement('div');
+  card.className = 'plain-card analysis-placeholder';
+  const heading = document.createElement('div');
+  heading.className = 'analysis-result-heading';
+  heading.textContent = title;
+  const body = document.createElement('p');
+  body.textContent = description;
+  card.append(heading, body);
+  container.replaceChildren(card);
+}
+
+function resetAnalysisPanels() {
+  App.analysisRequestId += 1;
+  App.analysisInFlight = false;
+  for (const id of ['actionPillBtn2', 'actionPillBtn3']) {
+    const button = document.getElementById(id);
+    if (button) button.disabled = false;
+  }
+  replaceWithAnalysisPlaceholder(
+    document.getElementById('summaryCardsGrid'),
+    'No document summary generated yet',
+    'Click Summarize Document to retrieve evidence and generate a cited summary.'
+  );
+  replaceWithAnalysisPlaceholder(
+    document.getElementById('riskDossiersList'),
+    'No risk analysis generated yet',
+    'Click Analyze Risks to retrieve document evidence and generate a cited risk review.'
+  );
+  const summaryDetails = document.getElementById('atAGlanceDetails');
+  if (summaryDetails) summaryDetails.textContent = 'Run a backend analysis to see document-grounded findings.';
+  const summaryBadge = document.getElementById('atAGlanceBadge');
+  if (summaryBadge) {
+    summaryBadge.className = 'plain-badge-safe';
+    summaryBadge.textContent = 'Not analyzed';
+  }
+  const summarySubtitle = document.getElementById('summaryDocSubtitle');
+  if (summarySubtitle) summarySubtitle.textContent = 'Generate a source-grounded summary from fully ingested documents.';
+  const timeline = document.getElementById('summaryTimelineText');
+  if (timeline) timeline.textContent = 'Waiting for backend analysis';
+  const validation = document.getElementById('summaryValidationBadge');
+  if (validation) validation.textContent = '● NOT ANALYZED';
+  const riskSubtitle = document.getElementById('riskDocSubtitle');
+  if (riskSubtitle) riskSubtitle.textContent = 'Generate an evidence-grounded risk review with citations and recommended mitigations.';
+  const riskBadges = document.getElementById('riskHeaderBadges');
+  if (riskBadges) {
+    const badge = document.createElement('span');
+    badge.className = 'plain-badge-safe';
+    badge.textContent = 'Not analyzed';
+    riskBadges.replaceChildren(badge);
+  }
+}
+
+function setAnalysisButtonsDisabled(disabled) {
+  for (const id of ['actionPillBtn2', 'actionPillBtn3']) {
+    const button = document.getElementById(id);
+    if (button) button.disabled = disabled;
+  }
+}
+
+function renderAnalysisProgress(skill, checkingCache = false) {
+  const isSummary = skill === 'summarization';
+  const container = document.getElementById(isSummary ? 'summaryCardsGrid' : 'riskDossiersList');
+  if (!container) return;
+  const card = document.createElement('div');
+  card.className = 'plain-card analysis-progress-card';
+  card.setAttribute('role', 'status');
+  card.setAttribute('aria-live', 'polite');
+  const spinner = document.createElement('span');
+  spinner.className = 'analysis-spinner';
+  spinner.setAttribute('aria-hidden', 'true');
+  const message = document.createElement('div');
+  message.className = 'analysis-progress-message';
+  message.textContent = checkingCache
+    ? 'Checking document scope and cached analysis…'
+    : isSummary
+      ? 'Generating an evidence-grounded summary…'
+      : 'Analyzing document risks and retrieving supporting evidence…';
+  const detail = document.createElement('p');
+  detail.textContent = checkingCache
+    ? 'Verifying the latest ingestion version before reusing a result.'
+    : 'The backend is retrieving evidence and preparing cited results.';
+  const content = document.createElement('div');
+  content.append(message, detail);
+  card.append(spinner, content);
+  container.replaceChildren(card);
+}
+
+function renderAnalysisError(skill, message) {
+  const isSummary = skill === 'summarization';
+  const container = document.getElementById(isSummary ? 'summaryCardsGrid' : 'riskDossiersList');
+  if (!container) return;
+  const card = document.createElement('div');
+  card.className = 'plain-card analysis-error-card';
+  const heading = document.createElement('div');
+  heading.className = 'analysis-result-heading';
+  heading.textContent = isSummary ? 'Summary could not be generated' : 'Risk analysis could not be completed';
+  const body = document.createElement('p');
+  body.textContent = message || 'The backend could not complete this analysis. Check API readiness and try again.';
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'glass-pill-btn';
+  retry.textContent = 'Try again';
+  retry.addEventListener('click', () => startDocumentAnalysis(skill));
+  card.append(heading, body, retry);
+  container.replaceChildren(card);
+}
+
+function analysisCacheKey(skill, docIds, documents) {
+  const documentsById = new Map(documents.map((item) => [item.doc_id, item]));
+  const versions = [...docIds].sort().map((docId) => {
+    const metadata = documentsById.get(docId);
+    return [
+      docId,
+      metadata?.ingestion_run_id || null,
+      metadata?.chunking_policy_version || null
+    ];
+  });
+  return JSON.stringify([skill, versions]);
+}
+
+function renderAnalysisResult(skill, answer, citations, docIds, cached = false) {
+  const isSummary = skill === 'summarization';
+  const container = document.getElementById(isSummary ? 'summaryCardsGrid' : 'riskDossiersList');
+  if (!container) return;
+  const card = document.createElement('article');
+  card.className = 'plain-card analysis-result-card';
+  const heading = document.createElement('div');
+  heading.className = 'analysis-result-heading';
+  heading.textContent = cached
+    ? isSummary ? 'Cached document summary' : 'Cached risk analysis'
+    : isSummary ? 'Backend-generated document summary' : 'Backend-generated risk analysis';
+  const body = document.createElement('div');
+  body.className = 'analysis-answer';
+  body.textContent = answer;
+  card.append(heading, body);
+
+  const citedIds = new Set((answer.match(/\[E\d+\]/g) || []).map((value) => value.slice(1, -1)));
+  const citedEvidence = citations.filter((citation) => (
+    !citedIds.size || citedIds.has(citation.id)
+  ));
+  const relevantCitations = citedEvidence.slice(0, 12);
+  if (relevantCitations.length) {
+    const citationHeading = document.createElement('div');
+    citationHeading.className = 'analysis-citations-heading';
+    citationHeading.textContent = citedEvidence.length > relevantCitations.length
+      ? `Supporting evidence (showing ${relevantCitations.length} of ${citedEvidence.length})`
+      : `Supporting evidence (${relevantCitations.length})`;
+    card.appendChild(citationHeading);
+    for (const citation of relevantCitations) {
+      const evidence = document.createElement('article');
+      evidence.className = 'retrieval-result-card';
+      const pages = Array.isArray(citation.page_numbers) ? citation.page_numbers.join(', ') : '';
+      makeEvidenceText(
+        evidence,
+        `[${citation.id}] ${citation.document_name || shortHash(citation.doc_id)} · page${pages.includes(',') ? 's' : ''} ${pages || 'unknown'}`,
+        'retrieval-meta'
+      );
+      if (citation.snippet) {
+        makeEvidenceText(evidence, citation.snippet.slice(0, 900), 'retrieval-quote');
+      }
+      card.appendChild(evidence);
+    }
+  }
+  container.replaceChildren(card);
+
+  const documentCount = Array.isArray(docIds) ? docIds.length : 0;
+  const summaryDetails = document.getElementById('atAGlanceDetails');
+  if (isSummary && summaryDetails) {
+    summaryDetails.textContent = `Generated from ${documentCount} fully ingested document${documentCount === 1 ? '' : 's'} using retrieved evidence.`;
+  }
+  const summaryBadge = document.getElementById('atAGlanceBadge');
+  if (isSummary && summaryBadge) {
+    summaryBadge.className = 'plain-badge-safe';
+    summaryBadge.textContent = cached ? 'Cached for these documents' : 'Backend analysis complete';
+  }
+  const summarySubtitle = document.getElementById('summaryDocSubtitle');
+  if (isSummary && summarySubtitle) summarySubtitle.textContent = 'Evidence-grounded output from the document chat backend.';
+  const timeline = document.getElementById('summaryTimelineText');
+  if (isSummary && timeline) timeline.textContent = 'Document retrieval → evidence-grounded summary';
+  const validation = document.getElementById('summaryValidationBadge');
+  if (isSummary && validation) validation.textContent = '● BACKEND ANALYSIS COMPLETE';
+  const riskSubtitle = document.getElementById('riskDocSubtitle');
+  if (!isSummary && riskSubtitle) riskSubtitle.textContent = 'Evidence-grounded review from the document chat backend.';
+  const riskBadges = document.getElementById('riskHeaderBadges');
+  if (!isSummary && riskBadges) {
+    const badge = document.createElement('span');
+    badge.className = 'plain-badge-safe';
+    badge.textContent = cached ? 'Cached for these documents' : citations.length ? 'Evidence retrieved' : 'No citations returned';
+    riskBadges.replaceChildren(badge);
+  }
+}
+
+async function startDocumentAnalysis(skill) {
+  if (App.analysisInFlight) return;
+  const isSummary = skill === 'summarization';
+  if (!isSummary && skill !== 'risk_analysis') return;
+  switchWorkspaceTab(isSummary ? 'summary' : 'risk');
+
+  const requestId = ++App.analysisRequestId;
+  App.analysisInFlight = true;
+  setAnalysisButtonsDisabled(true);
+  renderAnalysisProgress(skill, true);
+  const message = isSummary
+    ? 'Summarize the selected documents. Preserve key obligations, exceptions, dates, and qualifications, and cite the supporting evidence.'
+    : 'Analyze the selected documents for evidenced risks, compliance gaps, obligations, and controls. Explain the evidence, separate facts from inference, recommend practical mitigations, and cite supporting evidence.';
+
+  try {
+    if (App.apiMode === 'standalone') {
+      throw new Error('Document analysis requires the live backend. Select Auto or Live API in Settings.');
+    }
+    const documentsResponse = await fetch(apiUrl('/chat/documents'), { headers: apiHeaders() });
+    const documentsPayload = await documentsResponse.json().catch(() => ({}));
+    if (!documentsResponse.ok) {
+      throw new Error(apiErrorMessage(documentsPayload, documentsResponse.status));
+    }
+    const readyDocuments = Array.isArray(documentsPayload.documents) ? documentsPayload.documents : [];
+    App.chatDocuments = readyDocuments;
+    const selectedScope = [...(document.getElementById('chatDocumentScope')?.selectedOptions || [])]
+      .map((option) => option.value)
+      .filter(Boolean);
+    const docIds = [...new Set(selectedScope.length
+      ? selectedScope
+      : readyDocuments.map((item) => item.doc_id))].sort();
+    if (!docIds.length) {
+      throw new Error('There are no fully ingested documents available to analyze.');
+    }
+    const cacheKey = analysisCacheKey(skill, docIds, readyDocuments);
+    const cached = App.analysisCache.get(cacheKey);
+    if (cached) {
+      renderAnalysisResult(skill, cached.answer, cached.citations, cached.docIds, true);
+      return;
+    }
+    renderAnalysisProgress(skill);
+    const response = await fetch(apiUrl('/chat'), {
+      method: 'POST',
+      headers: { ...apiHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        conversation_id: App.chatConversationId,
+        message,
+        doc_ids: docIds,
+        skill_hint: skill
+      })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(apiErrorMessage(payload, response.status));
+    if (requestId !== App.analysisRequestId) return;
+    if (typeof payload.answer !== 'string' || !payload.answer.trim()) {
+      throw new Error('The backend returned an empty analysis.');
+    }
+    if (typeof payload.conversation_id !== 'string') {
+      throw new Error('The backend response did not include a conversation ID.');
+    }
+
+    const citations = Array.isArray(payload.citations) ? payload.citations : [];
+    const analyzedDocIds = Array.isArray(payload.doc_ids) ? payload.doc_ids : docIds;
+    const resultCacheKey = analysisCacheKey(skill, analyzedDocIds, readyDocuments);
+    App.analysisCache.set(resultCacheKey, {
+      answer: payload.answer,
+      citations,
+      docIds: analyzedDocIds
+    });
+    App.chatConversationId = payload.conversation_id;
+    localStorage.setItem('legal_chat_conversation_id', App.chatConversationId);
+    App.chatHistory.push(
+      { role: 'user', content: message, timestamp: new Date().toISOString() },
+      { role: 'assistant', content: payload.answer, citations, timestamp: new Date().toISOString() }
+    );
+    appendUserMessage(message);
+    appendChatAnswer(payload.answer, citations);
+    renderAnalysisResult(skill, payload.answer, citations, analyzedDocIds);
+    try {
+      await loadConversationList();
+    } catch (error) {
+      console.info('Analysis succeeded, but the conversation list could not be refreshed:', error.message);
+    }
+  } catch (error) {
+    if (requestId !== App.analysisRequestId) return;
+    renderAnalysisError(skill, error.message);
+  } finally {
+    if (requestId === App.analysisRequestId) {
+      App.analysisInFlight = false;
+      setAnalysisButtonsDisabled(false);
+    }
+  }
+}
+
 function toggleFullScreenWorkspace() {
   const panel = document.getElementById('bottomWorkspacePanel');
   if (!document.fullscreenElement) {
@@ -1200,6 +1494,7 @@ function escapeHtml(str) {
 function resetChatThreadForDocument(docName, pageCount) {
   App.chatHistory = [];
   App.chatConversationId = null;
+  localStorage.removeItem('legal_chat_conversation_id');
   App.pendingSkillHint = null;
   const feed = document.getElementById('aiMessageFeed');
   if (!feed) return;
@@ -1214,7 +1509,7 @@ function resetChatThreadForDocument(docName, pageCount) {
   const body = document.createElement('div');
   body.className = 'chat-ai-body';
   const pageNote = pageCount ? ` (${pageCount} pages indexed)` : '';
-  body.textContent = `Indexed ${docName || 'document'}${pageNote}. Ask grounded questions below, or open Tab 02 (Summarize Document) and Tab 03 (Analyze Risks) for pre-loaded structured analysis.`;
+  body.textContent = `Indexed ${docName || 'document'}${pageNote}. Ask grounded questions below, or use the summary and risk tabs above to generate cited backend analyses.`;
   bubble.appendChild(body);
   row.append(avatar, bubble);
   feed.appendChild(row);
@@ -1590,7 +1885,7 @@ function renderSummaryAndRisksFromPayload(data) {
 
   const subEl = document.getElementById('summaryDocSubtitle');
   if (subEl) {
-    subEl.textContent = `Pre-analyzed summary generated from ${docName}${pageCount ? ` (${pageCount} pages)` : ''}.`;
+    subEl.textContent = `Summary generated from ${docName}${pageCount ? ` (${pageCount} pages)` : ''}.`;
   }
   const statusBadge = document.getElementById('docStatusBadge');
   if (statusBadge) {
@@ -1666,7 +1961,7 @@ function renderSummaryAndRisksFromPayload(data) {
 
   const riskSub = document.getElementById('riskDocSubtitle');
   if (riskSub) {
-    riskSub.textContent = `Pre-analyzed risk exposure points and remediation guidance extracted from ${docName}.`;
+    riskSub.textContent = `Risk exposure points and remediation guidance extracted from ${docName}.`;
   }
 
   const badgesEl = document.getElementById('riskHeaderBadges');
@@ -1716,86 +2011,6 @@ function renderSummaryAndRisksFromPayload(data) {
       riskList.appendChild(card);
     });
   }
-}
-
-function renderSummaryAndRisksFromGraph(nodes, edges, docName) {
-  if (!Array.isArray(nodes) || !nodes.length) return;
-  const risks = nodes.filter(n => n.type === 'risk' || /RISK|FINDING/i.test(n.role || ''));
-  const controls = nodes.filter(n => n.type === 'compliance' || /CONTROL|EVIDENCE/i.test(n.role || ''));
-  const obligations = nodes.filter(n => n.type === 'obligation' || /OBLIGATION|POLICY/i.test(n.role || ''));
-  const orgs = nodes.filter(n => n.type === 'entity' || n.type === 'hub' || /ORGANIZATION|APPLICATION|DOCUMENT/i.test(n.role || ''));
-
-  const namesList = xs => xs.slice(0, 4).map(n => `<strong>${escapeHtml(n.fullLabel || n.label)}</strong>`).join(', ');
-  const summaryCards = [
-    {
-      title: '🏛️ Entities & Corpus Scope',
-      badge: `✓ ${nodes.length} Nodes`,
-      badge_class: 'plain-badge-safe',
-      summary: `Active knowledge graph tracks <strong>${orgs.length || nodes.length}</strong> core entities/policies (${namesList(orgs) || namesList(nodes)}) across <strong>${edges.length}</strong> semantic relationships.`,
-      reference: docName || 'Neo4j Knowledge Graph'
-    },
-    {
-      title: '🛡️ Controls & Evidence Verification',
-      badge: controls.length ? `✓ ${controls.length} Verified` : '⚠️ Review Controls',
-      badge_class: controls.length ? 'plain-badge-safe' : 'plain-badge-warn',
-      summary: controls.length
-        ? `Mapped security & compliance controls: ${namesList(controls)}. Linked directly to governing policies in the graph.`
-        : `No standalone control nodes labeled yet in this slice; inspect linked obligations for safeguard terms.`,
-      reference: `${controls.length} Control/Evidence Nodes`
-    },
-    {
-      title: '⚠️ Identified Risk & Finding Nodes',
-      badge: risks.length ? `🔴 ${risks.length} Flagged` : '✓ Low Flagged',
-      badge_class: risks.length ? 'plain-badge-crit' : 'plain-badge-safe',
-      summary: risks.length
-        ? `Graph risk items detected: ${namesList(risks)}. Open Tab 03 (Analyze Risks) to review impact and recommended controls.`
-        : `No critical or high-severity risk nodes flagged in the loaded subgraph.`,
-      reference: `${risks.length} Risk/Finding Nodes`
-    },
-    {
-      title: '⚖️ Obligations & Governance Rules',
-      badge: `✓ ${obligations.length} Obligations`,
-      badge_class: 'plain-badge-safe',
-      summary: obligations.length
-        ? `Key contractual/regulatory obligations mapped: ${namesList(obligations)}.`
-        : `Cross-clause relationships link governing rules to organizational owners.`,
-      reference: `${obligations.length} Obligation/Policy Nodes`
-    }
-  ];
-
-  const riskDossiers = (risks.length ? risks : obligations.slice(0, 2)).slice(0, 4).map((node, idx) => {
-    const props = node.properties || {};
-    const linked = edges
-      .filter(e => e.s === node.id || e.t === node.id)
-      .slice(0, 3)
-      .map(e => e.rel || 'RELATES_TO');
-    const isCrit = /crit|high|uncapped|breach|risk/i.test(`${node.role} ${node.sub} ${props.severity || ''}`);
-    const sevClass = node.type === 'risk' ? (isCrit ? 'crit' : 'mod') : 'adv';
-    return {
-      id: idx + 1,
-      title: `${sevClass === 'crit' ? '🔴' : sevClass === 'mod' ? '🟡' : '🔵'} Risk ${idx + 1}: ${node.fullLabel || node.label}`,
-      severity_label: sevClass === 'crit' ? 'HIGH / CRITICAL' : (sevClass === 'mod' ? 'MODERATE EXPOSURE' : 'OBLIGATION CHECK'),
-      severity_class: sevClass,
-      assessment: props.description || props.summary || `Identified in ${docName || 'loaded PDF graph'} (${node.sub || node.role || 'Graph Node'}). Connected via ${linked.join(', ') || 'graph relationships'}.`,
-      fix: `Verify compensating controls and evidentiary documentation linked to "${node.fullLabel || node.label}" in Neo4j.`,
-      quote: props.clause_text || props.quote || `Node "${node.fullLabel || node.label}" · Labels: ${(node.properties?.labels || [node.role]).join(', ')}`,
-      redline: `Ensure formal control validation and documented sign-off covering ${node.fullLabel || node.label}.`
-    };
-  });
-
-  renderSummaryAndRisksFromPayload({
-    document: docName || App.stagedDocName,
-    rules_count: edges.length,
-    profile: {
-      party1_name: orgs[0]?.fullLabel || orgs[0]?.label || docName,
-      party2_name: orgs[1]?.fullLabel || orgs[1]?.label || `${nodes.length} Graph Nodes`,
-      gov_state: obligations[0]?.sub || 'Graph Corpus',
-      liab_cap_str: `${risks.length} Risk Nodes`
-    },
-    summary: summaryCards,
-    risks: riskDossiers,
-    timeline: `${docName} → ${nodes.length} Entities & Risks → ${controls.length} Controls → ${edges.length} Verified Edges`
-  });
 }
 
 function shortHash(value) {
@@ -1960,7 +2175,6 @@ async function reloadGraphWithCurrentSettings() {
       const profile = document.getElementById('docProfileFileName');
       if (profile && App.stagedDocName === 'Current Neo4j corpus') profile.textContent = fileLabel;
     }
-    renderSummaryAndRisksFromGraph(normalized.nodes, normalized.edges, App.stagedDocName);
     initGraph();
     return normalized;
   } catch (error) {
@@ -2009,8 +2223,8 @@ async function reloadGraphWithCurrentSettings() {
                 const riskJson = await riskRes.json();
                 renderSummaryAndRisksFromPayload({ ...sumJson, ...riskJson });
               }
-            } catch (srErr) {
-              renderSummaryAndRisksFromGraph(normalized.nodes, normalized.edges, demoData.document);
+            } catch (analysisError) {
+              console.warn('Local demo summary and risk data could not be loaded:', analysisError);
             }
           }
           initGraph();

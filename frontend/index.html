@@ -368,14 +368,14 @@
             <span class="action-item-chevron">›</span>
           </button>
 
-          <button id="actionPillBtn2" class="action-row-item" onclick="switchWorkspaceTab('summary')" title="View pre-analyzed summary for the loaded PDF">
+          <button id="actionPillBtn2" class="action-row-item" onclick="startDocumentAnalysis('summarization')" title="Generate an evidence-grounded summary using the backend">
             <span class="action-item-num">02.</span>
             <span class="action-item-icon">📄</span>
             <span class="action-item-label">Summarize Document</span>
             <span class="action-item-chevron">›</span>
           </button>
 
-          <button id="actionPillBtn3" class="action-row-item" onclick="switchWorkspaceTab('risk')" title="View identified risks and mitigations for the loaded PDF">
+          <button id="actionPillBtn3" class="action-row-item" onclick="startDocumentAnalysis('risk_analysis')" title="Generate an evidence-grounded risk analysis using the backend">
             <span class="action-item-num">03.</span>
             <span class="action-item-icon">⚠️</span>
             <span class="action-item-label">Analyze Risks</span>
@@ -416,7 +416,7 @@
               <div class="ai-avatar-square-sm">AI</div>
               <div class="chat-ai-bubble">
                 <div class="chat-ai-body">
-                  Ask about admitted PDF evidence. Or switch to Tab 02 (Summarize Document) and Tab 03 (Analyze Risks) for pre-loaded PDF insights.
+                  Ask about admitted PDF evidence, or generate a cited summary or risk review using the tabs above.
                 </div>
               </div>
             </div>
@@ -442,7 +442,7 @@
               📋 Executive Document Summary
             </h3>
             <p id="summaryDocSubtitle" style="font-size: 12px; color: var(--text-muted);">
-              Pre-analyzed governance mandates, obligations, and compliance terms for the loaded PDF.
+              Generate a source-grounded summary from fully ingested documents.
             </p>
           </div>
           <button onclick="toggleChatExpanded()" class="chat-expand-btn" title="Toggle expanded summary view">
@@ -454,16 +454,16 @@
         <!-- At-A-Glance Status Strip -->
         <div id="atAGlanceStrip" style="display: flex; align-items: center; justify-content: space-between; padding: 12px 18px; border-radius: 12px; background: rgba(99, 102, 241, 0.08); border: 1px solid rgba(129, 140, 248, 0.25); flex-wrap: wrap; gap: 12px;">
           <div style="display: flex; align-items: center; gap: 12px; font-size: 12.5px;" id="atAGlanceDetails">
-            <span>Awaiting PDF ingestion or Neo4j graph sync…</span>
+            <span>Click Summarize Document to request an analysis from the backend.</span>
           </div>
-          <span class="plain-badge-safe" id="atAGlanceBadge">No PDF Loaded</span>
+          <span class="plain-badge-safe" id="atAGlanceBadge">Not analyzed</span>
         </div>
 
         <!-- 4 Core Synthesis Cards (Populated strictly from active PDF/graph) -->
         <div class="summary-matrix-grid" id="summaryCardsGrid">
           <div class="plain-card" style="grid-column: 1 / -1;">
             <div style="font-size: 13.5px; font-weight: 700; color: var(--text-main);">No document summary generated yet</div>
-            <p style="font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);">Attach and process a PDF document (or connect to a populated Neo4j graph) to inspect extracted clauses, entities, and compliance terms.</p>
+            <p style="font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);">Click Summarize Document to retrieve evidence and generate a cited summary.</p>
           </div>
         </div>
 
@@ -471,14 +471,14 @@
         <div class="clause-stepper-row">
           <div style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-main);">
             <strong style="color: var(--accent-strong);">Timeline:</strong>
-            <span id="summaryTimelineText">Pending document ingestion</span>
+            <span id="summaryTimelineText">Waiting for backend analysis</span>
           </div>
-          <span id="summaryValidationBadge" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); font-weight: 700;">● NO DOCUMENT LOADED</span>
+          <span id="summaryValidationBadge" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); font-weight: 700;">● NOT ANALYZED</span>
         </div>
 
       </div>
 
-      <!-- VIEW 3: DEEP RISK ANALYSIS (POPULATED STRICTLY FROM ACTIVE PDF/GRAPH) -->
+      <!-- VIEW 3: BACKEND-GENERATED, EVIDENCE-GROUNDED RISK ANALYSIS -->
       <div id="viewRisk" style="display: none; flex-direction: column; gap: 16px;">
 
         <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
@@ -487,12 +487,12 @@
               ⚠️ Identified Risks &amp; Recommended Fixes
             </h3>
             <p id="riskDocSubtitle" style="font-size: 12px; color: var(--text-muted);">
-              Pre-analyzed risk exposure points and remediation clauses grounded in the active PDF.
+              Generate an evidence-grounded risk review with citations and recommended mitigations.
             </p>
           </div>
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <div style="display: flex; gap: 8px;" id="riskHeaderBadges">
-              <span class="plain-badge-safe">0 Risks</span>
+              <span class="plain-badge-safe">Not analyzed</span>
             </div>
             <button onclick="toggleChatExpanded()" class="chat-expand-btn" title="Toggle expanded risk view">
               <span>⤢</span>
@@ -503,8 +503,8 @@
 
         <div id="riskDossiersList" style="display: flex; flex-direction: column; gap: 16px;">
           <div class="plain-card">
-            <div style="font-size: 13.5px; font-weight: 700; color: var(--text-main);">No risk dossiers generated yet</div>
-            <p style="font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);">Upload a PDF document to extract risk clauses, financial exposures, and recommended fixes directly from its pages.</p>
+            <div style="font-size: 13.5px; font-weight: 700; color: var(--text-main);">No risk analysis generated yet</div>
+            <p style="font-size: 12.5px; line-height: 1.6; color: var(--text-secondary);">Click Analyze Risks to retrieve document evidence and generate a cited risk review.</p>
           </div>
         </div>
 
@@ -573,7 +573,7 @@
         <label class="settings-label">OpenAI API Key (Optional · sk-...)</label>
         <input type="password" id="settingOpenAiKey" class="settings-input" placeholder="sk-proj-... or sk-..." autocomplete="off">
         <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">
-          Used by the local RAG engine (<code>gpt-4o-mini</code>) for PDF Q&amp;A, Executive Summary, Risk Dossiers, and Graph Extraction. (Works here or if pasted in Backend Access Token below.)
+          Used only by the optional local demo server. Live Q&amp;A, summaries, and risk reviews use the backend's <code>OPENAI_API_KEY</code>.
         </div>
       </div>
 
