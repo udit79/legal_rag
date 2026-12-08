@@ -192,12 +192,15 @@ async def lifespan(app: FastAPI):
         )):
             embedding_config = EmbeddingConfig.from_env()
             app.state.embedding_provider = create_embedding_provider(embedding_config)
+            scoped_search = os.getenv("RAG_SCOPED_SEARCH_ENABLED", "").strip().lower() == "true"
             vector_retriever = VectorRetriever(
                 db_connection, app.state.embedding_provider, embedding_config,
                 image_asset_resolver=app.state.image_asset_resolver,
+                scoped_search_enabled=scoped_search,
             )
             fulltext_retriever = FullTextRetriever(
                 db_connection, image_asset_resolver=app.state.image_asset_resolver,
+                scoped_search_enabled=scoped_search,
             )
             app.state.multimodal_retriever = HybridRetriever(
                 vector_retriever, fulltext_retriever,

@@ -1,5 +1,7 @@
 # ClamAV runtime and database setup (Windows x64)
 
+[Windows setup](../../setup.md#3-prepare-clamav) · [Configuration](../../docs/guide/configuration.md)
+
 The Windows x64 ClamAV 1.5.4 runtime is included in the repository so users do
 not need to install the scanner separately. Keep its original DLL layout beside
 `clamscan.exe` and `freshclam.exe`. Do not commit the signature database,

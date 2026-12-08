@@ -1812,8 +1812,14 @@ function appendChatAnswer(answer, citations) {
     item.className = 'retrieval-result-card';
     const pages = Array.isArray(citation.page_numbers) ? citation.page_numbers.join(', ') : '';
     makeEvidenceText(item, `[${citation.id}] ${citation.document_name || shortHash(citation.doc_id)} · page${pages.includes(',') ? 's' : ''} ${pages || 'unknown'}`, 'retrieval-meta');
+    if (citation.source_reference?.location === 'multi_page_chunk' ||
+        (citation.source_reference?.kind === 'semantic_chunk_span' && citation.page_numbers?.length > 1)) {
+      makeEvidenceText(item, 'This citation covers a multi-page chunk; the exact page for this quote is not verified.', 'retrieval-description');
+    }
     if (citation.unverified_visual_observation) {
-      makeEvidenceText(item, 'Unverified AI-generated visual observation; not original-source text.', 'retrieval-description');
+      makeEvidenceText(item, 'Contains an unverified AI-generated visual observation.', 'retrieval-description');
+    } else if (citation.verified_original_source === false) {
+      makeEvidenceText(item, 'Original-source provenance could not be verified.', 'retrieval-description');
     }
     const assets = citation.source_reference?.visual_assets ||
       (citation.source_reference?.asset ? [citation.source_reference.asset] : []);

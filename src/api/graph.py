@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.graph.evidence_references import decode_evidence_references, decode_json_object
 from src.ingestion.chunk_contracts import VisualAssetReference
 from src.ingestion.provenance.image_asset_resolver import (
     ImageAssetResolutionError,
@@ -89,24 +90,8 @@ class GraphSearchResponse(BaseModel):
     results: tuple[dict[str, Any], ...]
 
 
-def _json_object(value: Any) -> dict[str, Any] | None:
-    if isinstance(value, dict):
-        return value
-    if isinstance(value, str):
-        try:
-            parsed = json.loads(value)
-        except (TypeError, ValueError):
-            return None
-        return parsed if isinstance(parsed, dict) else None
-    return None
-
-
 def _evidence_objects(properties: dict[str, Any]) -> list[dict[str, Any]]:
-    values = properties.get("evidence_references", ())
-    evidence = (
-        [item for value in values if (item := _json_object(value)) is not None]
-        if isinstance(values, (list, tuple)) else []
-    )
+    evidence = decode_evidence_references(properties.get("evidence_references"))
     sources = properties.get("sources")
     run_id = properties.get("ingestion_run_id")
     if isinstance(sources, (list, tuple)) and isinstance(run_id, str):
@@ -126,7 +111,7 @@ def _frontend_properties(properties: dict[str, Any]) -> dict[str, Any]:
     for key in ("evidence_references", "support_attestations", "extraction_assertions"):
         values = decoded.get(key)
         if isinstance(values, (list, tuple)):
-            decoded[key] = [parsed if (parsed := _json_object(value)) is not None else value
+            decoded[key] = [parsed if (parsed := decode_json_object(value)) is not None else value
                             for value in values]
     sources_json = decoded.pop("sources_json", None)
     if isinstance(sources_json, str):

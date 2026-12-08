@@ -49,7 +49,7 @@ MATCH (c:CHUNK)
 SEARCH c IN (
   VECTOR INDEX {index_name}
   FOR $query_vector
-  WHERE c.is_current = true
+  WHERE c.is_current = true{scope_predicate}
     AND c.embedding_space_id = $embedding_space_id
     AND c.embedding_model = $embedding_model
     AND c.embedding_dimensions = $embedding_dimensions
@@ -470,14 +470,40 @@ def _hit(record: Any, channel: RetrievalChannel) -> RetrievalHit:
     )
 
 
+async def _scoped_search_rows(
+    session: Any, cypher: str, *, candidate_count: int, limit: int,
+    source_sha256s: tuple[str, ...] | None, retry_enabled: bool,
+    span: Any, **parameters: Any,
+) -> list[dict[str, Any]]:
+    """Retry an underfilled scoped search once without changing any scope predicates."""
+    query_parameters = {
+        **parameters,
+        "limit": limit,
+        "source_sha256s": list(source_sha256s) if source_sha256s is not None else None,
+    }
+    result = await session.run(cypher, candidate_count=candidate_count, **query_parameters)
+    rows = await result.data()
+    retry_count = min(candidate_count * 4, 1000)
+    widen = retry_enabled and bool(source_sha256s) and len(rows) < limit and retry_count > candidate_count
+    span.set_attribute("graph.retrieval.scoped_retry", widen)
+    if widen:
+        result = await session.run(cypher, candidate_count=retry_count, **query_parameters)
+        # Prefer the latest result as a whole. Do not combine different DB reads.
+        rows = await result.data()
+    span.set_attribute("graph.retrieval.candidate_count", retry_count if widen else candidate_count)
+    span.set_attribute("graph.retrieval.scoped_shortfall", bool(source_sha256s) and len(rows) < limit)
+    return rows
+
+
 class FullTextRetriever:
     def __init__(self, db_connection, candidate_multiplier: int = 5,
-                 *, image_asset_resolver: Any | None = None):
+                 *, image_asset_resolver: Any | None = None, scoped_search_enabled: bool = False):
         if type(candidate_multiplier) is not int or candidate_multiplier < 1:
             raise ValueError("Candidate multiplier must be a positive integer")
         self._db = db_connection
         self._index_name = "chunk_retrieval_text_fulltext"
         self._candidate_multiplier = candidate_multiplier
+        self._scoped_search_enabled = scoped_search_enabled
         self._image_asset_resolver = image_asset_resolver
 
     @property
@@ -486,6 +512,7 @@ class FullTextRetriever:
             "strategy": "fulltext",
             "fulltext_index": self._index_name,
             "candidate_multiplier": self._candidate_multiplier,
+            "scoped_search_enabled": self._scoped_search_enabled,
             "abstention_score_policy": "fulltext_relevance_score",
         }
 
@@ -505,13 +532,13 @@ class FullTextRetriever:
             span.set_attribute("graph.retrieval.limit", limit)
             try:
                 async with self._db.get_session() as session:
-                    result = await session.run(
-                        _FULLTEXT_QUERY, search_query=query,
+                    rows = await _scoped_search_rows(
+                        session, _FULLTEXT_QUERY, search_query=query,
                         candidate_count=limit * self._candidate_multiplier,
                         limit=limit,
-                        source_sha256s=list(source_sha256s) if source_sha256s is not None else None,
+                        source_sha256s=source_sha256s, retry_enabled=self._scoped_search_enabled, span=span,
                     )
-                    hits = [_hit(row, "fulltext") for row in await result.data()]
+                    hits = [_hit(row, "fulltext") for row in rows]
                 span.set_attribute("graph.retrieval.result_count", len(hits))
                 return hits
             except Exception as exc:
@@ -523,7 +550,7 @@ class FullTextRetriever:
 class VectorRetriever:
     def __init__(self, db_connection, provider: EmbeddingProvider,
                  config: EmbeddingConfig, candidate_multiplier: int = 5,
-                 *, image_asset_resolver: Any | None = None):
+                 *, image_asset_resolver: Any | None = None, scoped_search_enabled: bool = False):
         index_name = config.vector_index_name
         if type(candidate_multiplier) is not int or candidate_multiplier < 1:
             raise ValueError("Candidate multiplier must be a positive integer")
@@ -535,8 +562,13 @@ class VectorRetriever:
         self._config = config
         self._index_name = index_name
         self._candidate_multiplier = candidate_multiplier
+        self._scoped_search_enabled = scoped_search_enabled
         self._image_asset_resolver = image_asset_resolver
-        self._query = _VECTOR_QUERY_TEMPLATE.format(index_name=index_name)
+        self._query = _VECTOR_QUERY_TEMPLATE.format(index_name=index_name, scope_predicate="")
+        # source_sha256 is an additional property on the repository's vector index.
+        self._scoped_query = _VECTOR_QUERY_TEMPLATE.format(
+            index_name=index_name, scope_predicate="\n    AND c.source_sha256 IN $source_sha256s"
+        )
 
     @property
     def configuration(self) -> dict[str, Any]:
@@ -548,6 +580,7 @@ class VectorRetriever:
             "embedding_space_id": self._config.space_id,
             "vector_index": self._index_name,
             "candidate_multiplier": self._candidate_multiplier,
+            "scoped_search_enabled": self._scoped_search_enabled,
             "abstention_score_policy": "vector_relevance_score",
         }
 
@@ -573,18 +606,21 @@ class VectorRetriever:
                 vector, = await embed_texts(
                     self._provider, self._config, [query], input_type="query"
                 )
+                prefiltered = self._scoped_search_enabled and bool(source_sha256s)
+                span.set_attribute("graph.retrieval.in_index_scope", prefiltered)
+                cypher = self._scoped_query if prefiltered else self._query
                 async with self._db.get_session() as session:
-                    result = await session.run(
-                        self._query,
+                    rows = await _scoped_search_rows(
+                        session, cypher,
                         candidate_count=limit * self._candidate_multiplier,
                         query_vector=vector,
                         embedding_model=self._config.model,
                         embedding_dimensions=self._config.dimensions,
                         embedding_space_id=self._config.space_id,
                         limit=limit,
-                        source_sha256s=list(source_sha256s) if source_sha256s is not None else None,
+                        source_sha256s=source_sha256s, retry_enabled=self._scoped_search_enabled, span=span,
                     )
-                    hits = [_hit(row, "vector") for row in await result.data()]
+                    hits = [_hit(row, "vector") for row in rows]
                 span.set_attribute("graph.retrieval.result_count", len(hits))
                 return hits
             except Exception as exc:

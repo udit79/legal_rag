@@ -488,7 +488,7 @@ def load_evaluation_dataset(path: str | Path) -> FrozenEvaluationDataset:
         if distribution.get("query_count") != len(source_queries):
             raise ValueError("AI-silver query count does not match its distribution")
 
-        queries: list[dict[str, Any]] = []
+        queries: list[EvaluationQuery] = []
         for source_query in source_queries:
             if not isinstance(source_query, dict):
                 raise ValueError("AI-silver query entries must be objects")
@@ -517,15 +517,20 @@ def load_evaluation_dataset(path: str | Path) -> FrozenEvaluationDataset:
                     raise ValueError(
                         f"Evidence reference run does not match corpus snapshot for query {query_id}"
                     )
-            queries.append({
-                "query_id": query_id,
-                "query": source_query.get("query"),
-                "unanswerable": answerability == "UNANSWERABLE",
-                "reference_answer": source_query.get("reference_answer"),
-                "relevant_chunk_ids": source_query.get("expected_relevant_chunk_ids", []),
-                "expected_document_ids": expected_documents,
-                "evidence_references": evidence_references,
-            })
+            try:
+                queries.append(EvaluationQuery.model_validate({
+                    "query_id": query_id,
+                    "query": source_query.get("query"),
+                    "unanswerable": answerability == "UNANSWERABLE",
+                    "reference_answer": source_query.get("reference_answer"),
+                    "relevant_chunk_ids": source_query.get("expected_relevant_chunk_ids", []),
+                    "expected_document_ids": expected_documents,
+                    "evidence_references": evidence_references,
+                }))
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"Invalid AI-silver evaluation query {query_id}: {exc}"
+                ) from exc
 
         answerable = sum(q["answerability"] == "ANSWERABLE" for q in source_queries)
         unanswerable = len(source_queries) - answerable
@@ -543,7 +548,7 @@ def load_evaluation_dataset(path: str | Path) -> FrozenEvaluationDataset:
                 human_verification_status=payload["human_verification_status"],
                 ground_truth_status=payload["ground_truth_status"],
                 corpus_snapshot=snapshot,
-                queries=queries,
+                queries=tuple(queries),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError(f"Invalid AI-silver evaluation dataset: {exc}") from exc

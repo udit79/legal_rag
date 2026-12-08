@@ -1,12 +1,21 @@
 # Isolated PDF parser worker
 
+[Windows setup](../setup.md#2-prepare-the-parser-worker) · [Configuration](../docs/guide/configuration.md)
+
 The API uses the published image by default through `.env`:
 
 ```dotenv
 PARSER_WORKER_IMAGE=ghcr.io/udit79/garph-rag-parser-worker:latest
 ```
 
-Docker pulls it on first use if it is not cached. For a private GHCR package,
+From PowerShell at the repository root, verify Docker and pull the image before starting the backend:
+
+```powershell
+docker info
+docker pull ghcr.io/udit79/garph-rag-parser-worker:latest
+```
+
+Docker can also pull an uncached image during worker startup. For a private GHCR package,
 authenticate the Docker CLI with `docker login ghcr.io` first. To build locally
 instead, use the repository root command:
 

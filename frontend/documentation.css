@@ -1,0 +1,56 @@
+.reader-header, .reader-layout, .reader-footer { position: relative; z-index: 1; width: min(1500px, 94%); margin: auto; }
+.reader-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 24px 0; border-bottom: 1px solid var(--glass-border); }
+.reader-brand { display: flex; align-items: center; gap: 12px; color: var(--text-main); text-decoration: none; font-size: 20px; font-weight: 800; }
+.reader-brand img { width: 48px; height: 48px; border-radius: 14px; }
+.reader-brand small { display: block; margin-top: 4px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.reader-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.reader-actions a { text-decoration: none; }
+.reader-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr) 180px; gap: 40px; align-items: start; padding: 40px 0 70px; flex: 1; }
+.reader-sidebar, .reader-outline { position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow: auto; }
+.reader-sidebar label, .reader-outline > span { font-size: 10px; font-weight: 800; letter-spacing: .13em; color: var(--text-muted); }
+#search { width: 100%; margin: 16px 0 20px; padding: 12px; border: 1px solid var(--glass-border); border-radius: 10px; color: var(--text-main); background: var(--glass-surface); font: inherit; font-size: 13px; }
+#tree details { margin: 4px 0; }
+#tree summary { padding: 10px 8px; cursor: pointer; color: var(--text-secondary); font-size: 13px; font-weight: 700; }
+#tree details > div { margin-left: 12px; border-left: 1px solid var(--glass-border); padding-left: 8px; }
+#tree a { display: block; padding: 10px; margin: 2px 0; border-radius: 8px; text-decoration: none; color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+#tree a:hover, #tree a[aria-current="page"] { background: var(--subtle-surface); color: var(--accent-text); }
+#tree a[aria-current="page"] { box-shadow: inset 3px 0 var(--accent-strong); font-weight: 700; }
+#tree-status { font-size: 12px; color: var(--text-muted); }
+#breadcrumbs { color: var(--text-muted); font-size: 12px; margin: 0 0 28px; overflow-wrap: anywhere; }
+#breadcrumbs a { color: var(--accent-text); text-decoration: none; }
+#article { font-size: 15px; line-height: 1.85; color: var(--text-secondary); overflow-wrap: anywhere; min-height: 350px; }
+#article h1, #article h2, #article h3, #article h4 { color: var(--text-main); line-height: 1.3; scroll-margin-top: 24px; }
+#article h1 { font-size: clamp(30px, 4vw, 42px); letter-spacing: -.04em; margin-bottom: 26px; }
+#article h2 { font-size: 24px; margin: 42px 0 18px; padding-bottom: 12px; border-bottom: 1px solid var(--glass-border); }
+#article h3 { font-size: 19px; margin: 28px 0 12px; }
+#article p, #article ul, #article ol, #article blockquote, #article pre { margin: 16px 0; }
+#article ul, #article ol { padding-left: 25px; }
+#article li { margin: 7px 0; }
+#article a { color: var(--accent-text); text-underline-offset: 3px; }
+#article pre { padding: 20px; overflow-x: auto; background: var(--glass-surface); border: 1px solid var(--glass-border); border-radius: 14px; }
+#article code { font-family: var(--font-mono); font-size: .86em; background: var(--subtle-surface); padding: 2px 5px; border-radius: 4px; }
+#article pre code { padding: 0; background: none; }
+#article pre[hidden] { display: none; }
+.reader-diagram { margin: 24px 0; padding: 24px; overflow-x: auto; background: var(--glass-surface); border: 1px solid var(--glass-border); border-radius: 14px; }
+.reader-diagram svg { display: block; margin: auto; height: auto; }
+#article blockquote { border-left: 3px solid var(--accent-strong); padding: 1px 20px; background: var(--subtle-surface); border-radius: 0 10px 10px 0; }
+#article table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 13px; margin: 24px 0; }
+#article th, #article td { padding: 12px; border: 1px solid var(--glass-border); text-align: left; min-width: 110px; }
+#article th { background: var(--subtle-surface); color: var(--text-main); }
+#article img { max-width: 100%; }
+#outline a { display: block; color: var(--text-muted); font-size: 12px; line-height: 1.6; text-decoration: none; margin-top: 8px; padding: 7px 10px; border-left: 2px solid transparent; border-radius: 0 8px 8px 0; transition: color .18s, background-color .18s, box-shadow .18s; }
+#outline a:hover { color: var(--accent-text); }
+#outline a.outline-nested { padding-left: 20px; font-size: 11px; }
+#outline a[aria-current="location"] { color: var(--accent-text); border-left-color: var(--accent-strong); background: var(--subtle-surface); text-shadow: 0 0 12px var(--accent-strong); box-shadow: inset 8px 0 16px -12px var(--accent-strong); }
+@media (prefers-reduced-motion: reduce) { #outline a { transition: none; } }
+#pagination { display: flex; justify-content: space-between; gap: 20px; margin-top: 48px; border-top: 1px solid var(--glass-border); padding-top: 24px; }
+#pagination a { flex: 1; padding: 18px; border: 1px solid var(--glass-border); border-radius: 14px; color: var(--accent-text); text-decoration: none; background: var(--glass-surface); }
+#pagination a.next-page { text-align: right; margin-left: auto; }
+#pagination small { display: block; color: var(--text-muted); margin-bottom: 7px; }
+.reader-footer { border-top: 1px solid var(--glass-border); padding: 25px 0; font-size: 12px; color: var(--text-muted); }
+.reader-footer span { float: right; }
+.reader-skip { position: absolute; top: -100px; z-index: 3; padding: 12px; background: var(--bg-deep); color: var(--text-main); }
+.reader-skip:focus { top: 10px; }
+:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 4px; }
+@media (max-width: 1150px) { .reader-layout { grid-template-columns: 220px minmax(0, 1fr); gap: 28px; } .reader-outline { display: none; } }
+@media (max-width: 720px) { .reader-header { align-items: flex-start; flex-direction: column; } .reader-layout { grid-template-columns: 1fr; padding-top: 24px; } .reader-sidebar { position: static; max-height: 280px; padding: 16px; border: 1px solid var(--glass-border); border-radius: 14px; background: var(--glass-surface); } .reader-actions .glass-pill-btn { font-size: 12px; padding: 8px 12px; } }

@@ -27,6 +27,12 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
+# Uvicorn's --app-dir frontend loads this as `server`, without a frontend package.
+if __package__:
+    from .documentation import document_files, document_title, render_document
+else:
+    from documentation import document_files, document_title, render_document
+
 BASE_DIR = Path(__file__).resolve().parent
 
 OPENAPI_TAGS = [
@@ -133,6 +139,32 @@ async def custom_swagger_ui_html():
         swagger_favicon_url="/logo.png",
         swagger_ui_parameters={"docExpansion": "list", "defaultModelsExpandDepth": 1, "displayRequestDuration": True},
     )
+
+
+@app.get("/documentation", include_in_schema=False)
+async def documentation_page():
+    return FileResponse(BASE_DIR / "documentation.html", headers=NO_CACHE_HEADERS)
+
+
+@app.get("/documentation/{asset}", include_in_schema=False)
+async def documentation_asset(asset: str):
+    if asset not in {"documentation.js", "documentation.css"}:
+        raise HTTPException(404, "Not found")
+    return FileResponse(BASE_DIR / asset, headers=NO_CACHE_HEADERS)
+
+
+@app.get("/api/documentation", include_in_schema=False)
+async def documentation_index():
+    files = document_files(BASE_DIR.parent)
+    return {"files": list(files), "titles": {path: document_title(file) for path, file in files.items()}}
+
+
+@app.get("/api/documentation/page", include_in_schema=False)
+async def documentation_content(path: str):
+    file = document_files(BASE_DIR.parent).get(path)
+    if file is None:
+        raise HTTPException(404, "Documentation page not found")
+    return {"path": path, "html": render_document(file.read_text(encoding="utf-8"))}
 
 
 OPENAI_DEFAULT_MODEL = "gpt-4o-mini"
