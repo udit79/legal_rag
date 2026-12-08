@@ -34,7 +34,7 @@ const App = {
   pendingSkillHint: null,
   analysisInFlight: false,
   analysisRequestId: 0,
-  analysisCache: new Map(),
+  analysisAbortController: null,
   activeRedlines: {},
   demoDocumentMeta: null,
   demoSummaryData: null,
@@ -420,6 +420,7 @@ function applyThemeState(isDark) {
   document.querySelectorAll('.theme-icon-orb').forEach(el => {
     el.textContent = isDark ? '☼' : '🌙';
   });
+  document.querySelectorAll('.analysis-markdown').forEach(renderAnalysisDiagrams);
 }
 
 function toggleTheme() {
@@ -1185,6 +1186,7 @@ function replaceWithAnalysisPlaceholder(container, title, description) {
 }
 
 function resetAnalysisPanels() {
+  App.analysisAbortController?.abort();
   App.analysisRequestId += 1;
   App.analysisInFlight = false;
   for (const id of ['actionPillBtn2', 'actionPillBtn3']) {
@@ -1234,6 +1236,10 @@ function setAnalysisButtonsDisabled(disabled) {
 
 function renderAnalysisProgress(skill, checkingCache = false) {
   const isSummary = skill === 'summarization';
+  const statusBadge = document.getElementById(isSummary ? 'atAGlanceBadge' : 'riskHeaderBadges');
+  if (statusBadge) statusBadge.textContent = 'Review in progress';
+  const validation = document.getElementById('summaryValidationBadge');
+  if (isSummary && validation) validation.textContent = '● REVIEW IN PROGRESS';
   const container = document.getElementById(isSummary ? 'summaryCardsGrid' : 'riskDossiersList');
   if (!container) return;
   const card = document.createElement('div');
@@ -1246,22 +1252,32 @@ function renderAnalysisProgress(skill, checkingCache = false) {
   const message = document.createElement('div');
   message.className = 'analysis-progress-message';
   message.textContent = checkingCache
-    ? 'Checking document scope and cached analysis…'
+    ? 'Checking the selected documents and current ingestion versions…'
     : isSummary
-      ? 'Generating an evidence-grounded summary…'
-      : 'Analyzing document risks and retrieving supporting evidence…';
+      ? 'Reviewing all admitted document content…'
+      : 'Reviewing all admitted content for risks and controls…';
   const detail = document.createElement('p');
   detail.textContent = checkingCache
-    ? 'Verifying the latest ingestion version before reusing a result.'
-    : 'The backend is retrieving evidence and preparing cited results.';
+    ? 'This review is independent of the Q&A conversation.'
+    : 'Large documents require multiple model calls. Keep this page open; coverage and synthesis progress will appear here.';
   const content = document.createElement('div');
   content.append(message, detail);
   card.append(spinner, content);
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'glass-pill-btn';
+  cancel.textContent = 'Cancel review';
+  cancel.onclick = () => App.analysisAbortController?.abort();
+  card.append(cancel);
   container.replaceChildren(card);
 }
 
 function renderAnalysisError(skill, message) {
   const isSummary = skill === 'summarization';
+  const statusBadge = document.getElementById(isSummary ? 'atAGlanceBadge' : 'riskHeaderBadges');
+  if (statusBadge) statusBadge.textContent = 'Review incomplete';
+  const validation = document.getElementById('summaryValidationBadge');
+  if (isSummary && validation) validation.textContent = '● NOT COMPLETED';
   const container = document.getElementById(isSummary ? 'summaryCardsGrid' : 'riskDossiersList');
   if (!container) return;
   const card = document.createElement('div');
@@ -1280,20 +1296,7 @@ function renderAnalysisError(skill, message) {
   container.replaceChildren(card);
 }
 
-function analysisCacheKey(skill, docIds, documents) {
-  const documentsById = new Map(documents.map((item) => [item.doc_id, item]));
-  const versions = [...docIds].sort().map((docId) => {
-    const metadata = documentsById.get(docId);
-    return [
-      docId,
-      metadata?.ingestion_run_id || null,
-      metadata?.chunking_policy_version || null
-    ];
-  });
-  return JSON.stringify([skill, versions]);
-}
-
-function renderAnalysisResult(skill, answer, citations, docIds, cached = false) {
+function renderAnalysisResult(skill, answer, citations, docIds, cached = false, fullResult = null) {
   const isSummary = skill === 'summarization';
   const container = document.getElementById(isSummary ? 'summaryCardsGrid' : 'riskDossiersList');
   if (!container) return;
@@ -1301,29 +1304,68 @@ function renderAnalysisResult(skill, answer, citations, docIds, cached = false) 
   card.className = 'plain-card analysis-result-card';
   const heading = document.createElement('div');
   heading.className = 'analysis-result-heading';
-  heading.textContent = cached
-    ? isSummary ? 'Cached document summary' : 'Cached risk analysis'
-    : isSummary ? 'Backend-generated document summary' : 'Backend-generated risk analysis';
+  heading.textContent = isSummary ? 'Summary at a glance' : 'Risk review';
   const body = document.createElement('div');
-  body.className = 'analysis-answer';
-  body.textContent = answer;
+  body.className = `analysis-answer analysis-markdown${isSummary ? '' : ' risk-markdown'}`;
+  body.innerHTML = formatCleanRichHtml(answer || '', true);
   card.append(heading, body);
+  if (fullResult?.cache) {
+    const cache = fullResult.cache;
+    makeEvidenceText(card, cache.hit
+      ? `Saved analysis · ${cache.created_at ? new Date(cache.created_at).toLocaleString() : 'previously generated'} · no model calls this request`
+      : `${fullResult.execution?.model_calls ?? 0} model calls · ${fullResult.execution?.reused_steps ?? 0} saved steps reused · ${cache.stored ? 'saved for reuse' : cache.reason === 'synthesis_incomplete' ? 'overview incomplete; retry can reuse saved reviews' : 'could not save to cache'}`,
+    'retrieval-note');
+    const refresh = document.createElement('button');
+    refresh.type = 'button';
+    refresh.className = 'glass-pill-btn';
+    refresh.textContent = 'Regenerate analysis';
+    refresh.title = 'Run a fresh review for these documents using model calls';
+    refresh.addEventListener('click', () => startDocumentAnalysis(skill, true, docIds));
+    card.append(refresh);
+  }
+  if (fullResult?.trace_id) makeEvidenceText(card, `Trace: ${fullResult.trace_id}`, 'retrieval-note');
+  if (fullResult?.coverage) {
+    const coverage = document.createElement('details');
+    coverage.className = 'analysis-coverage';
+    const label = document.createElement('summary');
+    label.textContent = `Coverage: ${fullResult.coverage.segments_reviewed}/${fullResult.coverage.segments_total} admitted text segments reviewed`;
+    coverage.append(label);
+    for (const item of fullResult.coverage.documents) {
+      makeEvidenceText(coverage,
+        `Document ${shortHash(item.doc_id)}: ${item.admitted_chunks} admitted chunks; evidence on ${item.pages_with_admitted_evidence.length}/${item.total_pages} pages. ` +
+        (item.pages_without_admitted_evidence.length ? `Pages without admitted evidence: ${item.pages_without_admitted_evidence.join(', ')}.` : 'All pages have some admitted evidence.'), 'retrieval-note');
+      if (item.review_planning) {
+        makeEvidenceText(coverage, item.review_planning.mode === 'source_backed_graph'
+          ? `Graph-assisted review order: ${item.review_planning.chunk_connections} source-backed chunk connections.`
+          : 'Document-order review: no usable graph connections were available.', 'retrieval-note');
+      }
+      if (item.synthesis?.mode === 'segment_reviews') {
+        makeEvidenceText(coverage, 'Combined overview unavailable. All validated segment reviews are shown; findings have not been reconciled across the document.', 'retrieval-note');
+      }
+    }
+    makeEvidenceText(coverage, fullResult.coverage.limitations, 'retrieval-note');
+    card.insertBefore(coverage, body);
+  }
 
   const citedIds = new Set((answer.match(/\[E\d+\]/g) || []).map((value) => value.slice(1, -1)));
   const citedEvidence = citations.filter((citation) => (
-    !citedIds.size || citedIds.has(citation.id)
+    fullResult || !citedIds.size || citedIds.has(citation.id)
   ));
-  const relevantCitations = citedEvidence.slice(0, 12);
+  const relevantCitations = citedEvidence;
+  const evidenceTargets = new Map();
   if (relevantCitations.length) {
-    const citationHeading = document.createElement('div');
+    const evidenceGroup = document.createElement('details');
+    evidenceGroup.className = 'analysis-evidence-group';
+    const citationHeading = document.createElement('summary');
     citationHeading.className = 'analysis-citations-heading';
-    citationHeading.textContent = citedEvidence.length > relevantCitations.length
-      ? `Supporting evidence (showing ${relevantCitations.length} of ${citedEvidence.length})`
-      : `Supporting evidence (${relevantCitations.length})`;
-    card.appendChild(citationHeading);
+    citationHeading.textContent = `Supporting evidence (${relevantCitations.length})`;
+    evidenceGroup.appendChild(citationHeading);
+    card.appendChild(evidenceGroup);
     for (const citation of relevantCitations) {
       const evidence = document.createElement('article');
       evidence.className = 'retrieval-result-card';
+      evidence.tabIndex = -1;
+      evidenceTargets.set(citation.id, { evidence, evidenceGroup });
       const pages = Array.isArray(citation.page_numbers) ? citation.page_numbers.join(', ') : '';
       makeEvidenceText(
         evidence,
@@ -1331,12 +1373,49 @@ function renderAnalysisResult(skill, answer, citations, docIds, cached = false) 
         'retrieval-meta'
       );
       if (citation.snippet) {
-        makeEvidenceText(evidence, citation.snippet.slice(0, 900), 'retrieval-quote');
+        makeEvidenceText(evidence, citation.snippet, 'retrieval-quote');
       }
-      card.appendChild(evidence);
+      if (citation.unverified_visual_observation) {
+        makeEvidenceText(evidence, 'Includes an unverified AI-generated visual observation.', 'retrieval-note');
+      } else if (citation.verified_original_source === false) {
+        makeEvidenceText(evidence, 'Original-source provenance is unverified.', 'retrieval-note');
+      }
+      if (citation.page_numbers?.length > 1) {
+        makeEvidenceText(evidence, 'Evidence spans multiple pages; the exact quote location is not verified.', 'retrieval-note');
+      }
+      evidenceGroup.appendChild(evidence);
     }
   }
+  if (fullResult?.sections?.length) {
+    const reviews = document.createElement('details');
+    reviews.className = 'analysis-evidence-group';
+    const label = document.createElement('summary');
+    label.textContent = `Detailed review of all ${fullResult.sections.length} segments`;
+    reviews.append(label);
+    for (const section of fullResult.sections) {
+      const detail = document.createElement('details');
+      detail.className = 'analysis-segment';
+      const title = document.createElement('summary');
+      title.textContent = `[${section.evidence_id}] Document ${shortHash(section.doc_id)} · pages ${section.page_numbers.join(', ')}`;
+      detail.append(title);
+      detail.addEventListener('toggle', () => {
+        if (!detail.open || detail.dataset.rendered) return;
+        detail.dataset.rendered = 'true';
+        const text = document.createElement('div');
+        text.className = 'analysis-answer analysis-markdown';
+        text.textContent = section.markdown;
+        detail.append(text);
+        for (const quote of section.supporting_quotes || []) {
+          makeEvidenceText(detail, quote, 'retrieval-quote');
+        }
+        renderAnalysisMarkdown(text, section.markdown, evidenceTargets);
+      });
+      reviews.append(detail);
+    }
+    card.append(reviews);
+  }
   container.replaceChildren(card);
+  renderAnalysisMarkdown(body, answer, evidenceTargets);
 
   const documentCount = Array.isArray(docIds) ? docIds.length : 0;
   const summaryDetails = document.getElementById('atAGlanceDetails');
@@ -1363,102 +1442,227 @@ function renderAnalysisResult(skill, answer, citations, docIds, cached = false) 
     badge.textContent = cached ? 'Cached for these documents' : citations.length ? 'Evidence retrieved' : 'No citations returned';
     riskBadges.replaceChildren(badge);
   }
+  if (fullResult) {
+    const overviewIncomplete = fullResult.coverage?.documents?.some(item => item.synthesis?.mode === 'segment_reviews');
+    if (isSummary && summaryDetails) summaryDetails.textContent = `Reviewed all admitted text across ${documentCount} document${documentCount === 1 ? '' : 's'}. See coverage and detailed reviews below.`;
+    if (isSummary && summaryBadge) summaryBadge.textContent = overviewIncomplete ? 'Review complete · overview unavailable' : cached ? 'Saved analysis · current version' : 'Admitted-content review complete';
+    if (isSummary && timeline) timeline.textContent = 'Enumerate → review every segment → synthesize → verify current run';
+    if (isSummary && validation) validation.textContent = '● COVERAGE RECORDED';
+    if (!isSummary && riskBadges?.firstChild) riskBadges.firstChild.textContent = overviewIncomplete ? 'Review complete · overview unavailable' : cached ? 'Saved analysis · current version' : 'Admitted-content review complete';
+  }
 }
 
-async function startDocumentAnalysis(skill) {
+async function renderAnalysisMarkdown(body, answer, evidenceTargets) {
+  try {
+    const response = await fetch(demoUrl('/api/render-markdown'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: answer || '' }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error('Markdown renderer unavailable');
+    const payload = await response.json();
+    if (typeof payload.html !== 'string') throw new Error('Invalid Markdown response');
+    if (!body.isConnected) return;
+    // The local renderer disables raw HTML and images, and rejects unsafe link schemes.
+    body.innerHTML = payload.html;
+    for (const anchor of body.querySelectorAll('a')) {
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+    }
+    // Markdown headings define visual cards; the model never supplies component code.
+    const nodes = [...body.childNodes];
+    let section = null;
+    for (const node of nodes) {
+      if (node.nodeType === Node.ELEMENT_NODE && /^H[12]$/.test(node.tagName)) {
+        section = document.createElement('section');
+        section.className = 'analysis-section';
+        if (body.classList.contains('risk-markdown') && /^Risk\s*:/i.test(node.textContent.trim())) {
+          section.classList.add('analysis-risk-section');
+        }
+        body.insertBefore(section, node);
+      }
+      if (section) section.appendChild(node);
+    }
+  } catch (error) {
+    // Keep the safely escaped basic rendering if the local host cannot format it.
+    console.info('Using basic analysis formatting:', error.message);
+  }
+  if (!body.isConnected) return;
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const texts = [];
+  while (walker.nextNode()) {
+    if (!walker.currentNode.parentElement.closest('a, button, pre, code')) texts.push(walker.currentNode);
+  }
+  for (const text of texts) {
+    const pattern = /\[(E\d+)\]/g;
+    const fragment = document.createDocumentFragment();
+    let offset = 0;
+    for (const match of text.textContent.matchAll(pattern)) {
+      fragment.append(document.createTextNode(text.textContent.slice(offset, match.index)));
+      const target = evidenceTargets.get(match[1]);
+      if (target) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'analysis-citation-link';
+        button.textContent = match[1];
+        button.setAttribute('aria-label', `Show supporting evidence ${match[1]}`);
+        button.addEventListener('click', () => {
+          target.evidenceGroup.open = true;
+          target.evidence.scrollIntoView({ block: 'nearest' });
+          target.evidence.focus({ preventScroll: true });
+        });
+        fragment.append(button);
+      } else {
+        fragment.append(document.createTextNode(match[0]));
+      }
+      offset = match.index + match[0].length;
+    }
+    if (offset) {
+      fragment.append(document.createTextNode(text.textContent.slice(offset)));
+      text.replaceWith(fragment);
+    }
+  }
+  renderAnalysisDiagrams(body);
+}
+
+let analysisDiagramLibrary;
+let analysisDiagramQueue = Promise.resolve();
+let analysisDiagramId = 0;
+
+function renderAnalysisDiagrams(body) {
+  const blocks = [...body.querySelectorAll('pre > code.language-mermaid')];
+  if (!blocks.length) return;
+  analysisDiagramQueue = analysisDiagramQueue.then(async () => {
+    for (const code of blocks) {
+      if (!code.isConnected) continue;
+      const pre = code.parentElement;
+      let diagram = pre.nextElementSibling;
+      if (!diagram?.classList.contains('analysis-diagram')) {
+        diagram = document.createElement('figure');
+        diagram.className = 'analysis-diagram';
+        pre.after(diagram);
+      }
+      try {
+        // Restrict model diagrams to plain flowcharts without embedded configuration/actions.
+        const source = code.textContent.trim();
+        if (source.length > 12000 || !/^(?:flowchart|graph)\s+(?:TD|TB|BT|LR|RL)\b/.test(source)
+            || /%%\s*\{|\bclick\s|<[^>]*>|https?:\/\//i.test(source)) {
+          throw new Error('Unsupported diagram syntax');
+        }
+        analysisDiagramLibrary ||= import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs');
+        const { default: mermaid } = await analysisDiagramLibrary;
+        await document.fonts.ready;
+        if (!code.isConnected) continue;
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: 'strict',
+          suppressErrorRendering: true,
+          theme: document.documentElement.classList.contains('light') ? 'default' : 'dark',
+          fontFamily: 'Plus Jakarta Sans, system-ui, sans-serif',
+          flowchart: { htmlLabels: false, useMaxWidth: false },
+        });
+        const { svg } = await mermaid.render(`analysis-diagram-${++analysisDiagramId}`, source);
+        if (!code.isConnected) continue;
+        diagram.innerHTML = svg;
+        diagram.setAttribute('role', 'img');
+        diagram.setAttribute('aria-label', 'Analysis relationship diagram; see the accompanying explanation and sources.');
+        pre.hidden = true;
+      } catch {
+        if (!code.isConnected) continue;
+        pre.hidden = false;
+        diagram.removeAttribute('role');
+        diagram.textContent = 'Diagram unavailable. The original diagram description is shown above.';
+      }
+    }
+  }).catch(() => { analysisDiagramLibrary = undefined; });
+}
+
+async function startDocumentAnalysis(skill, forceRefresh = false, explicitDocIds = null) {
   if (App.analysisInFlight) return;
   const isSummary = skill === 'summarization';
   if (!isSummary && skill !== 'risk_analysis') return;
   switchWorkspaceTab(isSummary ? 'summary' : 'risk');
-
   const requestId = ++App.analysisRequestId;
+  const controller = new AbortController();
+  App.analysisAbortController = controller;
   App.analysisInFlight = true;
   setAnalysisButtonsDisabled(true);
   renderAnalysisProgress(skill, true);
-  const message = isSummary
-    ? 'Summarize the selected documents. Preserve key obligations, exceptions, dates, and qualifications, and cite the supporting evidence.'
-    : 'Analyze the selected documents for evidenced risks, compliance gaps, obligations, and controls. Explain the evidence, separate facts from inference, recommend practical mitigations, and cite supporting evidence.';
-
   try {
-    if (App.apiMode === 'standalone') {
-      throw new Error('Document analysis requires the live backend. Select Auto or Live API in Settings.');
-    }
-    const documentsResponse = await fetch(apiUrl('/chat/documents'), { headers: apiHeaders() });
+    if (App.apiMode === 'standalone') throw new Error('Full-document analysis requires the live backend. Select Live API (required) in Settings.');
+    const documentsResponse = await fetch(apiUrl('/chat/documents'), { headers: apiHeaders(), signal: controller.signal });
     const documentsPayload = await documentsResponse.json().catch(() => ({}));
-    if (!documentsResponse.ok) {
-      throw new Error(apiErrorMessage(documentsPayload, documentsResponse.status));
-    }
+    if (!documentsResponse.ok) throw new Error(apiErrorMessage(documentsPayload, documentsResponse.status));
     const readyDocuments = Array.isArray(documentsPayload.documents) ? documentsPayload.documents : [];
     App.chatDocuments = readyDocuments;
     const selectedScope = [...(document.getElementById('chatDocumentScope')?.selectedOptions || [])]
-      .map((option) => option.value)
-      .filter(Boolean);
-    const docIds = [...new Set(selectedScope.length
-      ? selectedScope
-      : readyDocuments.map((item) => item.doc_id))].sort();
-    if (!docIds.length) {
-      throw new Error('There are no fully ingested documents available to analyze.');
-    }
-    const cacheKey = analysisCacheKey(skill, docIds, readyDocuments);
-    const cached = App.analysisCache.get(cacheKey);
-    if (cached) {
-      renderAnalysisResult(skill, cached.answer, cached.citations, cached.docIds, true);
-      return;
-    }
-    renderAnalysisProgress(skill);
-    const response = await fetch(apiUrl('/chat'), {
-      method: 'POST',
-      headers: { ...apiHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        conversation_id: App.chatConversationId,
-        message,
-        doc_ids: docIds,
-        skill_hint: skill
-      })
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(apiErrorMessage(payload, response.status));
+      .map(option => option.value).filter(Boolean);
+    const docIds = [...new Set(explicitDocIds || (selectedScope.length ? selectedScope : readyDocuments.map(item => item.doc_id)))].sort();
+    if (!docIds.length) throw new Error('There are no fully ingested documents available to analyze.');
     if (requestId !== App.analysisRequestId) return;
-    if (typeof payload.answer !== 'string' || !payload.answer.trim()) {
-      throw new Error('The backend returned an empty analysis.');
-    }
-    if (typeof payload.conversation_id !== 'string') {
-      throw new Error('The backend response did not include a conversation ID.');
-    }
-
-    const citations = Array.isArray(payload.citations) ? payload.citations : [];
-    const analyzedDocIds = Array.isArray(payload.doc_ids) ? payload.doc_ids : docIds;
-    const resultCacheKey = analysisCacheKey(skill, analyzedDocIds, readyDocuments);
-    App.analysisCache.set(resultCacheKey, {
-      answer: payload.answer,
-      citations,
-      docIds: analyzedDocIds
+    renderAnalysisProgress(skill);
+    const response = await fetch(apiUrl('/analysis'), {
+      method: 'POST', headers: { ...apiHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: skill, doc_ids: docIds, force_refresh: forceRefresh }), signal: controller.signal,
     });
-    App.chatConversationId = payload.conversation_id;
-    localStorage.setItem('legal_chat_conversation_id', App.chatConversationId);
-    App.chatHistory.push(
-      { role: 'user', content: message, timestamp: new Date().toISOString() },
-      { role: 'assistant', content: payload.answer, citations, timestamp: new Date().toISOString() }
-    );
-    appendUserMessage(message);
-    appendChatAnswer(payload.answer, citations);
-    renderAnalysisResult(skill, payload.answer, citations, analyzedDocIds);
-    try {
-      await loadConversationList();
-    } catch (error) {
-      console.info('Analysis succeeded, but the conversation list could not be refreshed:', error.message);
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(apiErrorMessage(error, response.status));
     }
+    if (!response.body) throw new Error('This browser did not provide the analysis stream.');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let result = null;
+    const consume = line => {
+      if (!line.trim()) return;
+      const event = JSON.parse(line);
+      if (event.type === 'error') throw new Error(event.message + (event.trace_id ? ` Trace: ${event.trace_id}` : ''));
+      if (event.type === 'result') result = event;
+      if (event.type === 'progress' && requestId === App.analysisRequestId) {
+        const panel = document.getElementById(isSummary ? 'summaryCardsGrid' : 'riskDossiersList');
+        const message = panel?.querySelector('.analysis-progress-message');
+        if (message) message.textContent = event.stage === 'checking_cache'
+          ? 'Checking graph relationships and saved analysis for the current document versions…'
+          : event.stage === 'synthesizing'
+          ? `Synthesizing document findings · ${event.reviewed}/${event.total} segments reviewed`
+          : `Reviewing document content · ${event.reviewed}/${event.total} segments reviewed`;
+      }
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+        let newline;
+        while ((newline = buffer.indexOf('\n')) !== -1) {
+          consume(buffer.slice(0, newline));
+          buffer = buffer.slice(newline + 1);
+        }
+        if (done) break;
+      }
+      if (buffer.trim()) consume(buffer);
+    } finally {
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+    if (requestId !== App.analysisRequestId) return;
+    if (!result?.answer || !result.coverage || result.coverage.segments_reviewed !== result.coverage.segments_total) {
+      throw new Error('The review ended without a complete, validated coverage result. Retry to reuse saved review steps.');
+    }
+    renderAnalysisResult(skill, result.answer, result.citations || [], result.doc_ids, Boolean(result.cache?.hit), result);
   } catch (error) {
     if (requestId !== App.analysisRequestId) return;
-    renderAnalysisError(skill, error.message);
+    renderAnalysisError(skill, error.name === 'AbortError'
+      ? 'Review cancelled. No complete result was published. Retry can reuse saved validated review steps.' : error.message);
   } finally {
     if (requestId === App.analysisRequestId) {
       App.analysisInFlight = false;
+      App.analysisAbortController = null;
       setAnalysisButtonsDisabled(false);
     }
   }
 }
-
 function toggleFullScreenWorkspace() {
   const panel = document.getElementById('bottomWorkspacePanel');
   if (!document.fullscreenElement) {
@@ -2227,8 +2431,12 @@ async function reloadGraphWithCurrentSettings() {
     const nodeCount = document.getElementById('graphNodeCount');
     const edgeCount = document.getElementById('graphEdgeCount');
     const loadStatus = document.getElementById('graphLoadStatus');
+    const connectionBanner = document.getElementById('graphConnectionBanner');
+    const connectionIcon = document.getElementById('graphConnectionIcon');
     if (nodeCount) nodeCount.textContent = normalized.nodes.length.toLocaleString();
     if (edgeCount) edgeCount.textContent = normalized.edges.length.toLocaleString();
+    if (connectionBanner) connectionBanner.classList.remove('connection-error');
+    if (connectionIcon) connectionIcon.textContent = '✓';
     if (loadStatus) loadStatus.textContent = normalized.nodes.length
       ? 'Connected to the persisted Neo4j graph.' : 'Neo4j is connected, but the graph has no renderable records.';
     renderGraphVisualAssets(allVisualAssets);
@@ -2242,74 +2450,22 @@ async function reloadGraphWithCurrentSettings() {
     initGraph();
     return normalized;
   } catch (error) {
-    if (App.apiMode !== 'live') {
-      try {
-        const demoRes = await fetch(demoUrl('/api/graph'));
-        if (demoRes.ok) {
-          const demoData = await demoRes.json();
-          const demoNodes = (demoData.nodes || []).map(n => ({ ...n, labels: [n.role || 'ENTITY'], properties: { ...n, name: n.label } }));
-          const normalized = normalizeNeo4jGraph({ nodes: demoNodes, relationships: demoData.edges || [] });
-          App.backendNodes = normalized.nodes;
-          App.backendEdges = normalized.edges;
-          App.graphVisualAssets = [];
-          App.graphLoaded = true;
-          const pill = document.getElementById('graphNodesEdgesPill');
-          if (pill) pill.textContent = `${normalized.nodes.length} Nodes • ${normalized.edges.length} Edges (Local Demo)`;
-          const nodeCount = document.getElementById('graphNodeCount');
-          const edgeCount = document.getElementById('graphEdgeCount');
-          if (nodeCount) nodeCount.textContent = normalized.nodes.length.toLocaleString();
-          if (edgeCount) edgeCount.textContent = normalized.edges.length.toLocaleString();
-          const loadStatus = document.getElementById('graphLoadStatus');
-          if (loadStatus) loadStatus.textContent = `Connected to local UI graph (${demoData.document || 'Sample Document'}).`;
-          const profile = document.getElementById('docProfileFileName');
-          if (profile && demoData.document && App.stagedDocName === 'Current Neo4j corpus') {
-            App.stagedDocName = demoData.document;
-            profile.textContent = demoData.document;
-          }
-          const sizeEl = document.getElementById('docProfileFileSize');
-          if (sizeEl && demoData.size_str) sizeEl.textContent = demoData.size_str;
-          renderGraphVisualAssets([]);
-          syncWavesFromGraph(normalized.nodes, normalized.edges);
-          if (App.demoSummaryData && App.demoRiskData) {
-            renderSummaryAndRisksFromPayload({
-              document: App.demoDocumentMeta || demoData.document,
-              summary: App.demoSummaryData,
-              risks: App.demoRiskData
-            });
-          } else {
-            try {
-              const [sumRes, riskRes] = await Promise.all([
-                fetch(demoUrl('/api/summary')),
-                fetch(demoUrl('/api/risks'))
-              ]);
-              if (sumRes.ok && riskRes.ok) {
-                const sumJson = await sumRes.json();
-                const riskJson = await riskRes.json();
-                renderSummaryAndRisksFromPayload({ ...sumJson, ...riskJson });
-              }
-            } catch (analysisError) {
-              console.warn('Local demo summary and risk data could not be loaded:', analysisError);
-            }
-          }
-          initGraph();
-          return normalized;
-        }
-      } catch (demoErr) {
-        console.warn('Local demo graph fallback failed:', demoErr);
-      }
-    }
     App.backendNodes = [];
     App.backendEdges = [];
     App.graphVisualAssets = [];
     App.graphLoaded = true;
     const pill = document.getElementById('graphNodesEdgesPill');
-    if (pill) pill.textContent = 'Graph unavailable';
+    if (pill) pill.textContent = 'Neo4j disconnected';
     const nodeCount = document.getElementById('graphNodeCount');
     const edgeCount = document.getElementById('graphEdgeCount');
+    const connectionBanner = document.getElementById('graphConnectionBanner');
+    const connectionIcon = document.getElementById('graphConnectionIcon');
     if (nodeCount) nodeCount.textContent = '0';
     if (edgeCount) edgeCount.textContent = '0';
+    if (connectionBanner) connectionBanner.classList.add('connection-error');
+    if (connectionIcon) connectionIcon.textContent = '!';
     const loadStatus = document.getElementById('graphLoadStatus');
-    if (loadStatus) loadStatus.textContent = 'Could not load the persisted Neo4j graph. Check API and database status.';
+    if (loadStatus) loadStatus.textContent = 'No Neo4j connection. Check that Neo4j and the API are running.';
     renderGraphVisualAssets([]);
     syncWavesFromGraph([], []);
     console.error('Could not load persisted Neo4j graph:', error);
@@ -2491,8 +2647,6 @@ function openSettingsModal(defaultTab = 'api') {
   if (modeSelect) modeSelect.value = App.apiMode;
   const oaiInput = document.getElementById('settingOpenAiKey');
   if (oaiInput) oaiInput.value = App.openAiKey || '';
-  const tokenInput = document.getElementById('settingApiToken');
-  if (tokenInput) tokenInput.value = App.apiToken || '';
   const graphSelect = document.getElementById('settingGraphSource');
   if (graphSelect) graphSelect.value = App.graphSource;
 
@@ -2579,11 +2733,6 @@ function saveSettingsAndApply() {
   if (oaiInput) {
     App.openAiKey = oaiInput.value.trim();
     localStorage.setItem('reg_openai_key', App.openAiKey);
-  }
-  const tokenInput = document.getElementById('settingApiToken');
-  if (tokenInput) {
-    App.apiToken = tokenInput.value.trim();
-    localStorage.setItem('reg_api_token', App.apiToken);
   }
   const graphSelect = document.getElementById('settingGraphSource');
   if (graphSelect) {

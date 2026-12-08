@@ -16,6 +16,7 @@ These routes belong to the live backend at `http://127.0.0.1:8000`, not the samp
 | `GET /visual-assets/{ingestion_run_id}/{page_number}/{source_block_id}?image_sha256=…` | Returns bytes for a hash-verified crop, using the reference from the API. |
 | `GET /chat/documents` | Documents whose current Neo4j run matches fully ingested Supabase provenance. |
 | `POST /chat` | Takes `message` and optional `conversation_id`, `doc_ids`, and `skill_hint`. Returns `answer`, `citations`, `doc_ids`, and `conversation_id`. |
+| `POST /analysis` | Full admitted-document summary or risk review with explicit `doc_ids` and `kind`. Reuses saved results by default; optional `force_refresh: true` regenerates. Streams progress, then a result with coverage, detailed reviews, and cache status; see [Document analysis](document-analysis.md). |
 | `GET /chat/conversations`, `POST /chat/conversations` | List or create conversations. |
 | `GET`, `PATCH`, `DELETE /chat/conversations/{conversation_id}` | Load with history, rename with a `title`, or remove a conversation. |
 

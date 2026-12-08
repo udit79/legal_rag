@@ -10,6 +10,7 @@ docs/m0_*
 .hypothesis
 tmp/
 .mypy_cache/
+.analysis-cache/
 tools/clamav/*/windows-*/database/
 tools/clamav/*/windows-*/freshclam.local.conf
 tools/clamav/*/windows-*/freshclam.conf

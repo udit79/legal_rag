@@ -38,6 +38,7 @@ For a first live installation, follow [Windows setup](setup.md). For an already 
 | [Architecture](docs/guide/architecture.md) | The ingestion, provenance, retrieval, and chat flows |
 | [Configuration](docs/guide/configuration.md) | Services, environment variables, and compatibility |
 | [API reference](docs/guide/api.md) | Routes, example requests, and error handling |
+| [Full-document analysis](docs/guide/document-analysis.md) | Summary/risk workflow, coverage, progress, and limitations |
 | [Operations and contributing](docs/guide/operations.md) | Troubleshooting, safe development checks, and testing changes |
 | [Audit and roadmap](docs/repository-audit.md) | Known gaps and prioritized improvements |
 | [Windows setup](setup.md) | One-time dependencies and service provisioning |

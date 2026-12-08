@@ -115,6 +115,7 @@ async def get_ready_documents(
                 "document_sha256": document.source_sha256,
                 "document_name": f"Document {document.source_sha256[:12]}",
                 "ingestion_run_id": document.ingestion_run_id,
+                "chunking_policy_version": document.chunking_policy_version,
                 "source_page_count": document.source_page_count,
                 "chunk_count": len(document.chunks),
             })

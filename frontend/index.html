@@ -256,8 +256,8 @@
           </div>
         </div>
 
-        <div class="green-alert-banner compact-alert-banner">
-          <div class="green-check-orb">✓</div>
+        <div id="graphConnectionBanner" class="green-alert-banner compact-alert-banner">
+          <div id="graphConnectionIcon" class="green-check-orb">✓</div>
           <div style="font-size: 11.5px; line-height: 1.3; color: var(--text-main); max-width: 240px;">
             <strong id="graphLoadStatus">Connecting to the persisted Neo4j graph…</strong>
           </div>
@@ -536,13 +536,6 @@
         </div>
       </div>
 
-      <div class="settings-row">
-        <label class="settings-label">Backend Access Token (Optional)</label>
-        <input type="password" id="settingApiToken" class="settings-input" placeholder="Leave blank for local use (only if server requires login token)" autocomplete="off">
-        <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">
-          Only needed if your backend server is password/token-protected (sent as <code>Authorization: Bearer &lt;token&gt;</code>). Leave blank when running locally.
-        </div>
-      </div>
     </div>
 
     <!-- Tab 2: Neo4j Graph Settings -->

@@ -25,15 +25,22 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # Uvicorn's --app-dir frontend loads this as `server`, without a frontend package.
 if __package__:
     from .documentation import document_files, document_title, render_document
+    from .markdown_rendering import render_analysis_markdown
 else:
     from documentation import document_files, document_title, render_document
+    from markdown_rendering import render_analysis_markdown
 
 BASE_DIR = Path(__file__).resolve().parent
+
+
+class AnalysisMarkdownRequest(BaseModel):
+    text: str = Field(max_length=400000)
+
 
 OPENAPI_TAGS = [
     {"name": "System", "description": "Service health, readiness, and OpenAI key verification."},
@@ -50,6 +57,11 @@ app = FastAPI(
     openapi_tags=OPENAPI_TAGS,
     docs_url=None,
 )
+
+
+@app.post('/api/render-markdown', include_in_schema=False)
+async def render_markdown(payload: AnalysisMarkdownRequest):
+    return {'html': render_analysis_markdown(payload.text)}
 
 # Allow CORS for local dev
 app.add_middleware(

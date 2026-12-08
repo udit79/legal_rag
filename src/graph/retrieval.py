@@ -80,7 +80,7 @@ RETURN name, type, state
 
 _VISUAL_GRAPH_QUERY = """
 CYPHER 25
-CALL {
+CALL () {
   MATCH (hit)
   SEARCH hit IN (
     FULLTEXT INDEX visual_knowledge_fulltext
