@@ -1,6 +1,6 @@
-# RegGraph AI
+# CogniLex
 
-Ask questions about legal and enterprise risk PDFs and trace the answers back to their source pages. Graph RAG preserves document provenance through ingestion, indexes admitted content in Neo4j, and returns citations through a FastAPI backend.
+CogniLex is a legal RAG application built on knowledge graphs. Ask questions about legal documents and trace the answers back to their source pages. It preserves document provenance through ingestion, indexes admitted content in Neo4j, and returns citations through a FastAPI backend.
 
 Start with the [Quickstart](docs/guide/quickstart.md). Use [Windows setup](setup.md) to provision services, then [Configuration](docs/guide/configuration.md) and the [API reference](docs/guide/api.md) for live ingestion and chat. The app's **Docs** button opens these same files in the documentation reader.
 

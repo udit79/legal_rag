@@ -2863,7 +2863,7 @@ const DocsState = {
 
 const FALLBACK_LIVE_OPENAPI = {
   openapi: '3.1.0',
-  info: { title: 'RegGraph AI — Graph-RAG Backend (:8000)', version: '1.0.0' },
+  info: { title: 'CogniLex - Graph-RAG Backend (:8000)', version: '1.0.0' },
   tags: [
     { name: 'Health', description: 'API liveness and Neo4j readiness checks.' },
     { name: 'Ingestion', description: 'PDF ingestion, CPCR revision, and Neo4j graph import.' },

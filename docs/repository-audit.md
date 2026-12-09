@@ -11,7 +11,7 @@
 
 **Keep the source-linked architecture. Fix three things before adding models: make a fresh corpus usable, retrieve within the user's selected document scope, and require evidence for the claims you return.** Then test whether reranking or additional graph traversal is worth the latency and cost. The existing graph gives this project a stronger identity than a generic chatbot: raw passages retain page/block provenance, and visual observations can be kept separate from source evidence.
 
-The repo contains **two distinct entry points**. The standalone RegGraph demo in [`frontend/server.py`](../frontend/server.py) reads a local PDF into in-memory state and can answer without a key through a heuristic path; an optional OpenAI key enables its own answer flow. It does **not** exercise the graph-backed upload and chat workflow in [`src/api/main.py`](../src/api/main.py) and [`src/api/chat.py`](../src/api/chat.py). Benchmarks and support claims should name which path they cover.
+The repo contains **two distinct entry points**. The standalone CogniLex demo in [`frontend/server.py`](../frontend/server.py) reads a local PDF into in-memory state and can answer without a key through a heuristic path; an optional OpenAI key enables its own answer flow. It does **not** exercise the graph-backed upload and chat workflow in [`src/api/main.py`](../src/api/main.py) and [`src/api/chat.py`](../src/api/chat.py). Benchmarks and support claims should name which path they cover.
 
 ## 1. What the existing benchmark actually says
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-RegGraph AI — Production Backend Server
+CogniLex — Production Backend Server
 Connects the Legal Graph-RAG engine to the Apple Liquid Glass web interface.
 Provides real PDF ingestion, graph synthesis, semantic Q&A, executive summaries, and risk analysis.
 """
@@ -51,7 +51,7 @@ OPENAPI_TAGS = [
 ]
 
 app = FastAPI(
-    title="RegGraph AI — Document Knowledge Platform API",
+    title="CogniLex — Legal RAG on Knowledge Graphs API",
     version="1.0.0",
     description="Interactive API Reference for PDF Ingestion, Graph Synthesis, Grounded Q&A, Summaries, and Risk Analysis.",
     openapi_tags=OPENAPI_TAGS,
@@ -147,7 +147,7 @@ async def serve_favicon():
 async def custom_swagger_ui_html():
     return get_swagger_ui_html(
         openapi_url=app.openapi_url or "/openapi.json",
-        title="RegGraph AI — FastAPI Docs",
+        title="CogniLex — FastAPI Docs",
         swagger_favicon_url="/logo.png",
         swagger_ui_parameters={"docExpansion": "list", "defaultModelsExpandDepth": 1, "displayRequestDuration": True},
     )
@@ -356,7 +356,7 @@ async def _query_with_openai(api_key: str, raw_q: str, state: DocumentState) -> 
         for c in selected
     )[:14000]
     sys_prompt = (
-        f"You are RegGraph AI analyzing '{state.filename}' ({state.page_count} pages). "
+        f"You are CogniLex analyzing '{state.filename}' ({state.page_count} pages). "
         "Answer ONLY from the provided PDF excerpts. Cite exact page numbers and quote key terms accurately. "
         "NEVER use Markdown stars (*, **) or dashes (-, --, ---); format clearly with clean HTML headings (<strong>), <br>, and <ul><li> lists. "
         "If the answer is not in the excerpts, state that explicitly."
@@ -393,7 +393,7 @@ async def health_check(request: Request, verify_openai: int = 0):
             openai_detail = str(exc.detail)
     return {
         "status": "healthy",
-        "service": "RegGraph AI RAG Engine",
+        "service": "CogniLex RAG Engine",
         "document_loaded": current_state.filename,
         "nodes_indexed": len(current_state.graph_nodes),
         "edges_indexed": len(current_state.graph_edges),
@@ -985,7 +985,7 @@ def _query_sample_contract(raw_q: str, q: str, q_words: set):
     # 1. GREETINGS & CAPABILITY ASSISTANCE
     if any(q.startswith(g) or q == g for g in ["hi", "hello", "hey", "greetings", "good morning", "good afternoon", "who are you", "help"]):
         answer = (
-            f"Hello! I am your <strong>RegGraph AI Legal Copilot</strong>, connected to the active knowledge graph for "
+            f"Hello! I am your <strong>CogniLex Legal Copilot</strong>, connected to the active knowledge graph for "
             f"<span class=\"citation-tag\">{current_state.filename}</span>.<br><br>"
             f"I have indexed <strong>{current_state.entities_count} legal entities</strong>, <strong>{len(current_state.chunks)} text chunks</strong>, "
             f"and <strong>{current_state.rules_count} active governance rules</strong>.<br><br>"
@@ -1211,7 +1211,7 @@ def _query_dynamic_document(raw_q: str, q: str, q_words: set):
     # 1. Greetings & capability
     if any(q.startswith(g) or q == g for g in ["hi", "hello", "hey", "greetings", "good morning", "good afternoon", "who are you", "help"]):
         answer = (
-            f"Hello! I am your <strong>RegGraph AI Legal Copilot</strong>, connected to the active knowledge graph parsed from "
+            f"Hello! I am your <strong>CogniLex Legal Copilot</strong>, connected to the active knowledge graph parsed from "
             f"<span class=\"citation-tag\">{current_state.filename}</span>.<br><br>"
             f"I have parsed <strong>{current_state.page_count} pages</strong>, indexing <strong>{current_state.entities_count} dynamic entities</strong>, "
             f"<strong>{len(current_state.chunks)} extracted clauses</strong>, and <strong>{current_state.rules_count} regulatory checkpoints</strong>.<br><br>"
@@ -1379,7 +1379,7 @@ async def execute_semantic_query(request: Request, payload: QueryRequest):
     q_words = set(re.findall(r"\w+", q))
     openai_key = _extract_openai_key(request)
     model_used = None
-    print(f"[RegGraph RAG] Incoming query: {raw_q!r} (openai={bool(openai_key)})")
+    print(f"[CogniLex RAG] Incoming query: {raw_q!r} (openai={bool(openai_key)})")
 
     if openai_key:
         answer, citations, confidence = await _query_with_openai(openai_key, raw_q, current_state)
@@ -1389,7 +1389,7 @@ async def execute_semantic_query(request: Request, payload: QueryRequest):
     else:
         answer, citations, confidence = _query_dynamic_document(raw_q, q, q_words)
 
-    print(f"[RegGraph RAG] Answer generated with {len(citations)} citations, confidence {confidence}")
+    print(f"[CogniLex RAG] Answer generated with {len(citations)} citations, confidence {confidence}")
     return {
         "question": raw_q,
         "answer": answer,

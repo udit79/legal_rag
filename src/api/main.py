@@ -288,7 +288,7 @@ async def lifespan(app: FastAPI):
                             provider.shutdown()
     print("Application shutting down...")
 load_dotenv()
-app=FastAPI(lifespan=lifespan)
+app=FastAPI(lifespan=lifespan, title="CogniLex - Legal RAG API")
 app.state.ingestion_progress = IngestionProgressStore()
 frontend_origins = [
     origin.strip()

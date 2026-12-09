@@ -240,7 +240,7 @@ async function showPage() {
         document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
       }
     });
-    document.title = `${article.querySelector('h1')?.textContent || path} — RegGraph AI Docs`;
+    document.title = `${article.querySelector('h1')?.textContent || path} — CogniLex Docs`;
     const index = files.indexOf(path);
     for (const [offset, label] of [[-1, '← Previous'], [1, 'Next →']]) {
       const next = files[index + offset];
