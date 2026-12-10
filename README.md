@@ -2,6 +2,8 @@
 
 CogniLex is a legal RAG application built on knowledge graphs. Ask questions about legal documents and trace the answers back to their source pages. It preserves document provenance through ingestion, indexes admitted content in Neo4j, and returns citations through a FastAPI backend.
 
+[![Watch the demo](https://img.youtube.com/vi/5b8blRHobQ8/hqdefault.jpg)](https://www.youtube.com/watch?v=5b8blRHobQ8)
+
 Start with the [Quickstart](docs/guide/quickstart.md). Use [Windows setup](setup.md) to provision services, then [Configuration](docs/guide/configuration.md) and the [API reference](docs/guide/api.md) for live ingestion and chat. The app's **Docs** button opens these same files in the documentation reader.
 
 **[Try the demo](docs/guide/quickstart.md#1-try-the-demo)** · **[Set up live ingestion](docs/guide/quickstart.md#2-run-the-live-api)** · **[Explore the architecture](docs/guide/architecture.md)** · **[API reference](docs/guide/api.md)**
