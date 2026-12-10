@@ -9,7 +9,7 @@ Start with the [Quickstart](docs/guide/quickstart.md). Use [Windows setup](setup
 
 **[Try the demo](docs/guide/quickstart.md#1-try-the-demo)** · **[Set up live ingestion](docs/guide/quickstart.md#2-run-the-live-api)** · **[Explore the architecture](docs/guide/architecture.md)** · **[API reference](docs/guide/api.md)**
 
-> Graph RAG is a development prototype, not an authenticated service or a source of legal advice. Keep both local servers on loopback. Use public or synthetic documents for development and demos.
+> Graph RAG is a development prototype, not an authenticated service or a source of legal advice. Keep both local servers on loopback.
 
 ## What it does
 
